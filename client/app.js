@@ -242,7 +242,11 @@
     const info = isMogrt ? mogrtInfo(preset.assetPath) : { texts: [], thumb: "" };
     const own = sidecars(preset.assetPath);
     const rendered = renderedPath(preset);
-    const still = fs.existsSync(rendered) ? rendered : own.find((p) => /\.(png|jpg)$/i.test(p));
+    if (fs.existsSync(rendered)) {
+      spritePreview(box, card, rendered, info.duration);
+      return;
+    }
+    const still = own.find((p) => /\.(png|jpg)$/i.test(p));
     const motion = own.find((p) => /\.(gif|webm)$/i.test(p)) || (isMogrt ? "" : preset.assetPath);
 
     const showText = () => {
@@ -297,7 +301,7 @@
     for (const ent of entries) {
       const fullPath = path.join(dir, ent.name);
       if (ent.isDirectory()) {
-        walkDirRecursive(fullPath, ent.name, outList);
+        walkDirRecursive(fullPath, `${rootFolderName}/${ent.name}`, outList);
       } else {
         const ext = path.extname(ent.name).toLowerCase();
         if (ALLOWED_EXT.has(ext)) {
@@ -410,8 +414,72 @@
   let menuEl = null;
 
   const renderedPath = (p) => previewLocation === "beside"
-    ? p.assetPath.slice(0, -path.extname(p.assetPath).length) + ".png"
-    : path.join(previewsDir, `${safeName(p.id)}.png`);
+    ? p.assetPath.slice(0, -path.extname(p.assetPath).length) + ".sprite.jpg"
+    : path.join(previewsDir, `${safeName(p.id)}.sprite.jpg`);
+  const COLS = 6;
+  const FRAMES = 24;
+
+  const loadImage = (file) => new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Frame tidak bisa dibaca."));
+    img.src = `${fileUrl(file)}?t=${Date.now()}`;
+  });
+
+  // Gabungkan frame PNG menjadi satu gambar kecil, lalu hapus PNG-nya
+  async function buildSprite(files, output) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320 * COLS;
+    canvas.height = 180 * (FRAMES / COLS);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < files.length; i++) {
+      const img = await loadImage(files[i]);
+      ctx.drawImage(img, (i % COLS) * 320, Math.floor(i / COLS) * 180, 320, 180);
+    }
+    const jpg = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+    fs.writeFileSync(output, Buffer.from(jpg, "base64"));
+  }
+
+  function spritePreview(box, card, file, duration) {
+    const view = document.createElement("div");
+    view.className = "preview-sprite";
+    view.style.backgroundImage = `url("${fileUrl(file)}?t=${fs.statSync(file).mtimeMs}")`;
+    const bar = document.createElement("div");
+    bar.className = "preview-progress";
+    const show = (i) => {
+      view.style.backgroundPosition = `${(i % COLS) * 100 / (COLS - 1)}% ${Math.floor(i / COLS) * 100 / (FRAMES / COLS - 1)}%`;
+      bar.style.width = `${((i + 1) / FRAMES) * 100}%`;
+    };
+    let timer = null;
+    let frame = FRAMES / 2;
+    const stop = () => { clearInterval(timer); timer = null; };
+    const play = () => {
+      stop();
+      timer = setInterval(() => {
+        if (!view.isConnected) return stop();
+        frame = (frame + 1) % FRAMES;
+        show(frame);
+      }, ((duration || 4) * 1000) / FRAMES);
+    };
+    card.addEventListener("mouseenter", () => { frame = 0; show(0); play(); });
+    card.addEventListener("mouseleave", () => { stop(); frame = FRAMES / 2; show(frame); });
+    // Geser kursor di bagian bawah pratinjau untuk scrub manual
+    box.addEventListener("mousemove", (e) => {
+      const r = box.getBoundingClientRect();
+      if (e.clientY < r.bottom - 18) {
+        if (!timer) play();
+        return;
+      }
+      stop();
+      frame = Math.max(0, Math.min(FRAMES - 1, Math.floor(((e.clientX - r.left) / r.width) * FRAMES)));
+      show(frame);
+    });
+    show(frame);
+    box.appendChild(view);
+    box.appendChild(bar);
+  }
 
   function updateData(change) {
     const data = readUserData();
@@ -433,7 +501,7 @@
   function removeFolder(folder) {
     if (!window.confirm(`Hapus folder "${folder}" dari library? Salinan file di Nugrahave ikut dihapus, file sumber asli tidak.`)) return;
     updateData((data) => {
-      const gone = data.presets.filter((p) => (p.folder || p.category || "User") === folder);
+      const gone = data.presets.filter((p) => inside({ folder: p.folder || p.category || "User" }, folder));
       data.presets = data.presets.filter((p) => !gone.includes(p));
       const kept = new Set(data.presets.map((p) => toAbs(p.assetPath)));
       gone.forEach((p) => {
@@ -453,7 +521,7 @@
 
   async function renderPreviews(folder, onlyMissing) {
     if (busy) return;
-    const list = allPresets.filter((p) => p.folder === folder && p.type === "mogrt" &&
+    const list = allPresets.filter((p) => inside(p, folder) && p.type === "mogrt" &&
       (!onlyMissing || !fs.existsSync(renderedPath(p))));
     if (!list.length) {
       setStatus("Tidak ada pratinjau yang perlu dirender.");
@@ -467,15 +535,23 @@
       setStatus(`Render ${done + 1}/${list.length}: ${preset.name}...`);
       const output = renderedPath(preset);
       fs.mkdirSync(path.dirname(output), { recursive: true });
+      const frames = Array.from({ length: FRAMES }, (_, i) =>
+        path.join(dataDir, "tmp", `frame_${String(i).padStart(2, "0")}.png`));
+      fs.mkdirSync(path.join(dataDir, "tmp"), { recursive: true });
       const payload = escapeJsString(JSON.stringify({
         assetPath: preset.assetPath,
         duration: mogrtInfo(preset.assetPath).duration,
-        output
+        frames
       }));
       const res = await evalHost(`nugrahaveRenderPreview('${payload}')`);
-      if (!res || !res.ok) {
-        error = (res && res.error) || "Gagal merender.";
+      try {
+        if (!res || !res.ok) throw new Error((res && res.error) || "Gagal merender.");
+        await buildSprite(frames, output);
+      } catch (e) {
+        error = e.message;
         break;
+      } finally {
+        frames.forEach((f) => { try { fs.unlinkSync(f); } catch (_) {} });
       }
       done++;
     }
@@ -498,11 +574,11 @@
       });
       menuEl.appendChild(btn);
     };
-    const first = allPresets.find((p) => p.folder === folder);
+    const first = allPresets.find((p) => inside(p, folder));
     const setLocation = (value) => updateData((d) => { d.previewLocation = value; });
     const mark = (value) => (previewLocation === value ? "✓ " : "\u2003");
 
-    item("Show in Explorer", () => showInExplorer(path.dirname(first.assetPath)));
+    item("Show in Explorer", () => showInExplorer(fs.existsSync(folderDir(folder)) ? folderDir(folder) : path.dirname(first.assetPath)));
     item("Reload", () => { infoCache.clear(); loadPresets(); setStatus("Dimuat ulang."); });
     item("Remove from User Library", () => removeFolder(folder));
     item("Previews Location ▸", () => {
@@ -544,48 +620,103 @@
   document.addEventListener("click", closeMenu);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
-  function renderSidebarAndGrid() {
-    const q = (searchInputEl.value || "").toLowerCase().trim();
-    const folderCounts = new Map();
-    allPresets.forEach((p) => {
-      const f = p.folder || "Lainnya";
-      folderCounts.set(f, (folderCounts.get(f) || 0) + 1);
+  const expanded = new Set();
+  const inside = (p, folder) => p.folder === folder || p.folder.startsWith(`${folder}/`);
+  const folderDir = (folder) => path.join(userAssetsDir, ...folder.split("/").map(safeName));
+  let cardById = new Map();
+
+  function addTreeRow(depth, chevron, icon, name, count, onClick) {
+    const btn = document.createElement("button");
+    btn.className = "nav-item";
+    btn.style.paddingLeft = `${6 + depth * 14}px`;
+    btn.title = name;
+    btn.innerHTML = `<span class="nav-name"><span class="chev">${chevron}</span>${icon} ${esc(name)}</span><span class="nav-count">${count}</span>`;
+    btn.addEventListener("click", onClick);
+    folderNavEl.appendChild(btn);
+    return btn;
+  }
+
+  function renderTree(q) {
+    const visible = allPresets.filter((p) => !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q));
+    const folders = new Set();
+    visible.forEach((p) => {
+      const parts = p.folder.split("/");
+      parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join("/")));
     });
-    const folders = Array.from(folderCounts.keys()).sort();
 
     folderNavEl.innerHTML = "";
-    const addNavBtn = (id, label, count, icon) => {
-      const btn = document.createElement("button");
-      btn.className = "nav-item" + (selectedFolder === id ? " active" : "");
-      btn.innerHTML = `<span class="nav-name">${icon} ${esc(label)}</span><span class="nav-count">${count}</span>`;
-      btn.addEventListener("click", () => {
-        selectedFolder = id;
-        renderSidebarAndGrid();
-      });
-      if (id !== "ALL") {
-        if (labels[id]) btn.style.boxShadow = `inset 4px 0 0 ${LABELS.includes(labels[id]) ? labels[id] : "transparent"}`;
-        const more = document.createElement("span");
-        more.className = "nav-more";
-        more.textContent = "⋯";
-        const open = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openMenu(id, e.clientX, e.clientY);
-        };
-        more.addEventListener("click", open);
-        btn.addEventListener("contextmenu", open);
-        btn.appendChild(more);
-      }
-      folderNavEl.appendChild(btn);
-    };
+    const all = addTreeRow(0, "", "🗂", "All Presets", allPresets.length, () => {
+      selectedFolder = "ALL";
+      renderSidebarAndGrid();
+    });
+    if (selectedFolder === "ALL") all.className += " active";
 
-    addNavBtn("ALL", "All Presets", allPresets.length, "🗂");
-    folders.filter((f) => !focusFolder || f === focusFolder).forEach((f) => addNavBtn(f, f, folderCounts.get(f), "📁"));
+    const parentOf = (f) => f.split("/").slice(0, -1).join("/");
+    const walk = (parent, depth) => {
+      Array.from(folders).filter((f) => parentOf(f) === parent).sort().forEach((folder) => {
+        if (focusFolder && !(folder === focusFolder || folder.startsWith(`${focusFolder}/`) || focusFolder.startsWith(`${folder}/`))) return;
+        const open = Boolean(q) || expanded.has(folder);
+        const row = addTreeRow(depth, open ? "▾" : "▸", "📁", folder.split("/").pop(),
+          visible.filter((p) => inside(p, folder)).length, () => {
+            if (selectedFolder === folder && expanded.has(folder)) expanded.delete(folder);
+            else expanded.add(folder);
+            selectedFolder = folder;
+            renderSidebarAndGrid();
+          });
+        if (selectedFolder === folder) row.className += " active";
+        decorateFolder(row, folder);
+        if (!open) return;
+        walk(folder, depth + 1);
+        visible.filter((p) => p.folder === folder).forEach((p) => {
+          const file = addTreeRow(depth + 1, "", "📄", p.name, "", () => {
+            if (!inside(p, selectedFolder) && selectedFolder !== "ALL") {
+              selectedFolder = p.folder;
+              renderSidebarAndGrid();
+            }
+            const card = cardById.get(p.id);
+            if (!card) return;
+            cardById.forEach((c) => c.classList.remove("selected"));
+            card.classList.add("selected");
+            card.scrollIntoView({ block: "nearest" });
+          });
+          file.addEventListener("dblclick", () => applyPreset(p));
+        });
+      });
+    };
+    walk("", 0);
+  }
+
+  function decorateFolder(btn, id) {
+    if (labels[id] && LABELS.includes(labels[id])) btn.style.boxShadow = `inset 4px 0 0 ${labels[id]}`;
+    const more = document.createElement("span");
+    more.className = "nav-more";
+    more.textContent = "⋯";
+    const open = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(id, e.clientX, e.clientY);
+    };
+    more.addEventListener("click", open);
+    btn.addEventListener("contextmenu", open);
+    btn.appendChild(more);
+  }
+
+  async function applyPreset(preset) {
+    if (busy) return;
+    setStatus(`Menerapkan ${preset.name}...`);
+    const duration = preset.type === "mogrt" ? mogrtInfo(preset.assetPath).duration : 0;
+    const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath, duration }));
+    const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
+    setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang preset."}`);
+  }
+
+  function renderSidebarAndGrid() {
+    const q = (searchInputEl.value || "").toLowerCase().trim();
+    renderTree(q);
 
     const filtered = allPresets.filter((p) => {
-      const f = p.folder || "Lainnya";
-      const okFolder = selectedFolder === "ALL" || f === selectedFolder;
-      const okQ = !q || p.name.toLowerCase().includes(q) || f.toLowerCase().includes(q);
+      const okFolder = selectedFolder === "ALL" || inside(p, selectedFolder);
+      const okQ = !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q);
       return okFolder && okQ;
     });
 
@@ -593,6 +724,7 @@
     activeFolderCountEl.textContent = `${filtered.length} items`;
 
     presetListEl.innerHTML = "";
+    cardById = new Map();
     if (!filtered.length) {
       presetListEl.innerHTML = `<div class="muted">Tidak ada preset di folder ini. Klik <b>+ Import Folder</b> untuk menambahkan pack.</div>`;
       return;
@@ -603,12 +735,8 @@
       card.className = "card";
       card.title = `${preset.name} (Klik + Add atau klik dua kali untuk pasang ke playhead)`;
 
-      const applyNow = async () => {
-        setStatus(`Menerapkan ${preset.name}...`);
-        const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath, duration: preset.type === "mogrt" ? mogrtInfo(preset.assetPath).duration : 0 }));
-        const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
-        setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang preset."}`);
-      };
+      const applyNow = () => applyPreset(preset);
+      cardById.set(preset.id, card);
 
       card.addEventListener("dblclick", applyNow);
 
@@ -669,7 +797,7 @@
           return;
         }
 
-        const destDir = path.join(userAssetsDir, safeName(item.folderName));
+        const destDir = folderDir(item.folderName);
         const dest = copyUnique(item.fullPath, destDir, item.fileName);
         const destBase = dest.slice(0, -path.extname(dest).length);
         sidecars(item.fullPath).forEach((p) => fs.copyFileSync(p, destBase + path.extname(p)));

@@ -275,19 +275,24 @@
         seq.videoTracks[i].setMute(i === track ? 0 : 1);
       }
       oldPos = pos.ticks;
-      seq.setPlayerPosition(String(Math.round(Number(pos.ticks) + (dur / 2) * 254016000000)));
-
       app.enableQE();
       var qeSeq = qe.project.getActiveSequence();
-      var out = new File(payload.output);
-      if (out.exists) out.remove();
-      var stem = payload.output.replace(/\.png$/i, "");
-      qeSeq.exportFramePNG(qeSeq.CTI.timecode, stem);
-      if (!new File(payload.output).exists) {
-        var raw = new File(stem);
-        if (raw.exists) raw.rename(new File(payload.output).name);
+      var count = payload.frames.length;
+      for (var f = 0; f < count; f++) {
+        var at = Number(pos.ticks) + (dur * (f + 0.5) / count) * 254016000000;
+        seq.setPlayerPosition(String(Math.round(at)));
+        var target = payload.frames[f];
+        var out = new File(target);
+        if (out.exists) out.remove();
+        var stem = target.replace(/\.png$/i, "");
+        qeSeq.exportFramePNG(qeSeq.CTI.timecode, stem);
+        for (var w = 0; w < 50 && !new File(target).exists; w++) {
+          var raw = new File(stem);
+          if (raw.exists) raw.rename(new File(target).name);
+          else $.sleep(100);
+        }
+        if (!new File(target).exists) return toJson({ ok: false, error: "Frame tidak berhasil diekspor." });
       }
-      if (!new File(payload.output).exists) return toJson({ ok: false, error: "Frame tidak berhasil diekspor." });
       return toJson({ ok: true });
     } catch (e) {
       return toJson({ ok: false, error: e.toString() });
