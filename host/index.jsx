@@ -317,6 +317,36 @@
   };
 
   // Gambar penanda sudah dijatuhkan Premiere di posisi kursor: tukar dengan MOGRT
+  function listVideoClips(seq) {
+    var out = [];
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var clips = seq.videoTracks[t].clips;
+      for (var i = 0; i < clips.numItems; i++) {
+        out.push({ track: t, start: clips[i].start.ticks, end: clips[i].end.ticks, id: clips[i].nodeId });
+      }
+    }
+    return out;
+  }
+
+  // Foto timeline sebelum drop, untuk mengetahui apakah ada klip yang tertimpa
+  $.global.nugrahaveSnapshot = function () {
+    var seq = getActiveSequence();
+    $.global.nugrahaveBefore = seq ? { id: seq.sequenceID, clips: listVideoClips(seq) } : null;
+    return "ok";
+  };
+
+  function overwrittenTracks(seq) {
+    var before = $.global.nugrahaveBefore;
+    if (!before || before.id !== seq.sequenceID) return [];
+    var now = {}, hit = [], clips = listVideoClips(seq);
+    for (var i = 0; i < clips.length; i++) now[[clips[i].track, clips[i].start, clips[i].end].join("|")] = true;
+    for (var j = 0; j < before.clips.length; j++) {
+      var c = before.clips[j];
+      if (!now[[c.track, c.start, c.end].join("|")]) hit.push("V" + (c.track + 1));
+    }
+    return hit;
+  }
+
   $.global.nugrahaveReplaceMarker = function (payloadJson) {
     try {
       var payload = JSON.parse(payloadJson);
@@ -331,6 +361,12 @@
       }
       if (!marker) return toJson({ ok: false, notFound: true });
 
+      var hit = overwrittenTracks(seq);
+      if (hit.length) {
+        return toJson({ ok: false, error: "Drop menimpa klip di " + hit[0] + ". Tekan Ctrl+Z sekali, lalu lepas di area yang kosong." });
+      }
+
+      var dropped = track;
       var ticks = marker.start.ticks;
       var from = marker.start.seconds;
       var item = marker.projectItem;
@@ -344,10 +380,17 @@
       var to = from + (Number(payload.duration) || 10);
       if (!isFree(seq.videoTracks[track], from, to)) track = findVideoTrack(seq, from, to, false);
       if (track < 0) return toJson({ ok: false, error: NO_TRACK });
-      if (!seq.importMGT(payload.assetPath, ticks, track, findAudioTrack(seq, from, to))) {
-        return toJson({ ok: false, error: "importMGT gagal untuk file ini." });
+      var clip = seq.importMGT(payload.assetPath, ticks, track, findAudioTrack(seq, from, to));
+      if (!clip) return toJson({ ok: false, error: "importMGT gagal untuk file ini." });
+
+      var actual = track, placed = listVideoClips(seq);
+      for (var p = 0; p < placed.length; p++) {
+        if (placed[p].id === clip.nodeId) actual = placed[p].track;
       }
-      return toJson({ ok: true, message: "MOGRT dipasang di V" + (track + 1) + " @ " + from.toFixed(2) + "s." });
+      var note = "";
+      if (track !== dropped) note = " Dipindah dari V" + (dropped + 1) + " karena durasinya menabrak klip berikutnya.";
+      if (actual !== track) note += " Premiere menaruhnya di V" + (actual + 1) + ", bukan V" + (track + 1) + ".";
+      return toJson({ ok: true, message: "MOGRT dipasang di V" + (actual + 1) + " @ " + from.toFixed(2) + "s." + note });
     } catch (e) {
       return toJson({ ok: false, error: e.toString() });
     }

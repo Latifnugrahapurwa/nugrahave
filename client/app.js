@@ -762,7 +762,17 @@
       closeMenu();
       dragInside = true;
       let file = preset.assetPath;
-      if (isMogrt) ({ marker, file } = createMarker(preset));
+      if (isMogrt) {
+        ({ marker, file } = createMarker(preset));
+        csInterface.evalScript("nugrahaveSnapshot()", () => {});
+      }
+      // Label kecil di samping kursor, agar track tujuan tidak tertutup kartu
+      const tag = document.createElement("div");
+      tag.className = "drag-tag";
+      tag.textContent = preset.name;
+      document.body.appendChild(tag);
+      e.dataTransfer.setDragImage(tag, -12, -4);
+      setTimeout(() => tag.remove(), 0);
       e.dataTransfer.setData("com.adobe.cep.dnd.file.0", file);
       e.dataTransfer.effectAllowed = "copy";
       setStatus(`Lepas ${preset.name} di Timeline...`);

@@ -119,3 +119,4 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 .preview-progress { position: absolute; left: 0; bottom: 0; height: 4px; background: #9a9a9a; z-index: 2; }
 .card img, .card video { -webkit-user-drag: none; pointer-events: none; }
 .preview-text { font-size: 11px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.drag-tag { position: fixed; top: 0; left: 0; z-index: -1; padding: 2px 8px; font-size: 11px; color: #fff; background: #1c5fa8; border-radius: 3px; white-space: nowrap; }
