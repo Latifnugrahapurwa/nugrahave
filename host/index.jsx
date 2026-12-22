@@ -210,26 +210,6 @@
     return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: String(rawVal) };
   }
 
-  // Impor media ke bin khusus, siap diseret ke kolom media di panel Properties
-  $.global.nugrahaveImportMedia = function () {
-    try {
-      if (!app.project) return toJson({ ok: false, error: "Tidak ada project terbuka." });
-      var file = File.openDialog("Pilih foto / video untuk template");
-      if (!file) return toJson({ ok: false, cancelled: true });
-      var bin = findOrCreateBin("Nugrahave Media");
-      var before = bin.children.numItems;
-      if (!app.project.importFiles([file.fsName], true, bin, false)) {
-        return toJson({ ok: false, error: "Gagal mengimpor media." });
-      }
-      if (bin.children.numItems > before) {
-        try { bin.children[bin.children.numItems - 1].select(); } catch (_) {}
-      }
-      return toJson({ ok: true, name: decodeURI(file.name) });
-    } catch (e) {
-      return toJson({ ok: false, error: e.toString() });
-    }
-  };
-
   $.global.nugrahavePickFolder = function () {
     try {
       var f = Folder.selectDialog("Pilih folder preset / MOGRT");
@@ -584,6 +564,9 @@
             }
           }
         } catch (_) {}
+        if (data.field !== "text") {
+          return toJson({ ok: false, error: "Format teks MOGRT tidak terbaca; gaya tidak diubah." });
+        }
         prop.setValue(String(val), true);
       } else {
         prop.setValue(val, true);

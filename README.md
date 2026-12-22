@@ -1,6 +1,25 @@
-# Nugrahave — Premiere Pro CEP Extension
+# Nugrahave
 
-## Catatan Penting
-1. Ganti `client/CSInterface.js` dengan file resmi `CSInterface.js` dari repositori Adobe CEP.
-2. Aktifkan `PlayerDebugMode` (`1`) untuk versi `CSXS` yang sesuai di registry (Windows) atau `.plist` (macOS) saat pengembangan.
-3. Salin folder `Nugrahave` ke direktori extensions CEP Premiere Pro, lalu buka lewat **Window > Extensions > Nugrahave**.
+Panel CEP untuk Premiere Pro 22.0 ke atas.
+
+## Fitur
+- Browse: impor folder preset (`.mogrt`, `.mp4`, `.mov`), cari, pratinjau, seret ke Timeline, klik dua kali untuk memasang di playhead.
+- Edit: ubah teks, warna, dan parameter klip yang dipilih.
+
+## Instalasi pengembangan
+- Windows: jalankan `Install-Nugrahave.bat`.
+- macOS: `sh install-mac.command` (belum diuji).
+
+Keduanya mengaktifkan `PlayerDebugMode`, yang mengizinkan ekstensi tak bertanda tangan. Untuk distribusi, gunakan ZXP bertanda tangan (`Build-ZXP.bat`).
+
+## Distribusi
+ZXP dan installer hanya menyertakan `presets/built-in`. Isi `presets/user` tidak ikut.
+
+## Data pengguna
+Folder `Nugrahave` di data aplikasi pengguna (Windows: `%APPDATA%\Nugrahave`).
+
+## Struktur client
+`core.js`, `library.js`, `preview.js`, `dragdrop.js`, `browser.js`, `editor.js`, `main.js` (dimuat berurutan).
+
+## Catatan
+Render pratinjau dan penambahan track memakai QE API yang tidak terdokumentasi. Uji ulang setiap Premiere diperbarui.

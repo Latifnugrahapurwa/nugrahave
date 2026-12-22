@@ -15,7 +15,7 @@ if not exist "%CERT_FILE%" (
 
 :: Hanya folder ekstensi yang dikemas (tanpa .git, skrip build, atau sertifikat)
 if exist "%STAGE%" rmdir /s /q "%STAGE%"
-for %%D in (CSXS client host presets) do (
+for %%D in (CSXS client host presets\built-in) do (
   xcopy "%SRC%%%D" "%STAGE%\%%D\" /e /i /q /y >nul || goto :gagal
 )
 

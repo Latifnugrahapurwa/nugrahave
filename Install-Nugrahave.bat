@@ -11,8 +11,17 @@ if not exist "%APPDATA%\Adobe\CEP\extensions" mkdir "%APPDATA%\Adobe\CEP\extensi
 
 :: 3. Hapus link lama jika ada, lalu buat junction baru ke folder ini
 if exist "%APPDATA%\Adobe\CEP\extensions\Nugrahave" rmdir "%APPDATA%\Adobe\CEP\extensions\Nugrahave"
-mklink /J "%APPDATA%\Adobe\CEP\extensions\Nugrahave" "%~dp0."
+if exist "%APPDATA%\Adobe\CEP\extensions\Nugrahave" goto :gagal
+mklink /J "%APPDATA%\Adobe\CEP\extensions\Nugrahave" "%~dp0." || goto :gagal
 
 echo.
 echo Selesai! Silakan restart Premiere Pro lalu buka Window ^> Extensions ^> Nugrahave.
 pause
+exit /b 0
+
+:gagal
+echo.
+echo GAGAL: folder "%APPDATA%\Adobe\CEP\extensions\Nugrahave" masih ada atau link tidak bisa dibuat.
+echo Pindahkan atau hapus folder tersebut, lalu jalankan lagi.
+pause
+exit /b 1
