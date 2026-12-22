@@ -8,34 +8,44 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Nugrahave</div>
-    <button id="importBtn" class="btn btn-primary">+ Import Preset</button>
-    <input id="fileInput" type="file" multiple accept=".mogrt,.prproj,.prfpset,.mp4,.mov" hidden />
+    <div class="tabs" role="tablist">
+      <button id="tabPresets" class="tab active" role="tab" aria-selected="true">Presets</button>
+      <button id="tabEffects" class="tab" role="tab" aria-selected="false">Effects &amp; MOGRT</button>
+    </div>
+    <div class="topbar-actions">
+      <span id="liveBadge" class="badge">Auto-Sync</span>
+      <button id="importBtn" class="btn btn-primary">+ Import</button>
+      <input id="fileInput" type="file" multiple accept=".mogrt,.prproj,.prfpset,.mp4,.mov" hidden />
+    </div>
   </header>
 
-  <section class="controls">
-    <input id="searchInput" type="search" placeholder="Cari preset..." />
-    <select id="categoryFilter">
-      <option value="ALL">Semua Kategori</option>
-      <option value="Titles">Titles</option>
-      <option value="Transitions">Transitions</option>
-      <option value="Effects">Effects</option>
-      <option value="User">User</option>
-    </select>
+  <section id="panelPresets" class="panel active">
+    <div class="controls">
+      <input id="searchInput" type="search" placeholder="Cari preset..." />
+      <select id="categoryFilter">
+        <option value="ALL">Semua Kategori</option>
+        <option value="Titles">Titles</option>
+        <option value="Transitions">Transitions</option>
+        <option value="Effects">Effects</option>
+        <option value="User">User</option>
+      </select>
+    </div>
+    <div id="presetList" class="preset-grid"></div>
   </section>
 
-  <main class="layout">
-    <section id="presetList" class="preset-grid"></section>
-
-    <aside class="inspector">
-      <div class="inspector-head">
-        <h3>Effect Controls</h3>
-        <button id="refreshSelectionBtn" class="btn btn-ghost">Sync Klip</button>
+  <section id="panelEffects" class="panel">
+    <div class="prop-header">
+      <div>
+        <div class="prop-kicker">Active Clip / MOGRT</div>
+        <div id="selectedClipLabel" class="prop-clip-name">Belum ada klip dipilih di timeline.</div>
       </div>
-      <div id="selectedClipLabel" class="muted">Belum ada klip dipilih</div>
-      <div id="effectsContainer"></div>
-    </aside>
-  </main>
+      <div class="prop-meta">
+        <span id="syncIndicator" class="muted">Menunggu seleksi...</span>
+        <button id="modeToggleBtn" class="btn btn-ghost">Mode: Simple</button>
+      </div>
+    </div>
+    <div id="effectsContainer" class="prop-scroll"></div>
+  </section>
 
   <footer id="statusBar" class="statusbar">Siap.</footer>
 

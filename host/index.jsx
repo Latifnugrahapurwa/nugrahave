@@ -19,35 +19,152 @@
     return root.createBin(binName);
   }
 
+  function looksLikeRawIdOrJson(val) {
+    if (typeof val !== "string") return false;
+    var s = val.trim();
+    if (s.charAt(0) === "{" && s.indexOf("textEditValue") !== -1) return true;
+    if (/^[0-9a-fA-F\-;]{32,}$/.test(s)) return true;
+    if (s.charAt(0) === "*" && s.length > 20) return true;
+    return false;
+  }
+
+  function extractTextFromMogrtJson(val) {
+    if (typeof val !== "string") return val;
+    var s = val.trim();
+    if (s.charAt(0) !== "{") return val;
+    try {
+      var parsed = JSON.parse(s);
+      if (parsed && parsed.textEditValue && parsed.textEditValue.length) {
+        return parsed.textEditValue.join(" ");
+      }
+    } catch (_) {}
+    return val;
+  }
+
+  function intColorToRgb(n) {
+    var num = Number(n);
+    if (!isFinite(num)) return null;
+    var u = num >>> 0;
+    return {
+      r: (u >> 16) & 255,
+      g: (u >> 8) & 255,
+      b: u & 255
+    };
+  }
+
+  function normalizeProperty(prop, index) {
+    var name = String(prop.displayName || ("Param " + index));
+    var rawVal;
+    try {
+      rawVal = prop.getValue();
+    } catch (_) {
+      return null;
+    }
+
+    if (rawVal === null || rawVal === undefined) return null;
+
+    var lowerName = name.toLowerCase();
+    var isRaw = looksLikeRawIdOrJson(rawVal) || lowerName === "*help";
+
+    if (name === "Source Text" && typeof rawVal === "string" && rawVal.trim().charAt(0) === "{") {
+      return {
+        index: index,
+        displayName: name,
+        kind: "mogrt_text",
+        value: extractTextFromMogrtJson(rawVal),
+        rawJson: rawVal,
+        isAdvanced: false
+      };
+    }
+
+    if (lowerName.indexOf("color") !== -1 && typeof rawVal === "number") {
+      var rgb = intColorToRgb(rawVal);
+      if (rgb) {
+        return {
+          index: index,
+          displayName: name,
+          kind: "color",
+          value: rgb,
+          isAdvanced: false
+        };
+      }
+    }
+
+    if (typeof rawVal === "number" || typeof rawVal === "boolean" || typeof rawVal === "string") {
+      return {
+        index: index,
+        displayName: name,
+        kind: typeof rawVal,
+        value: isRaw ? String(rawVal).slice(0, 64) + "..." : rawVal,
+        isAdvanced: isRaw
+      };
+    }
+
+    if (rawVal instanceof Array) {
+      if (rawVal.length === 2) {
+        return {
+          index: index,
+          displayName: name,
+          kind: "point2d",
+          value: rawVal,
+          isAdvanced: false
+        };
+      }
+      return {
+        index: index,
+        displayName: name,
+        kind: "array",
+        value: rawVal,
+        isAdvanced: true
+      };
+    }
+
+    if (typeof rawVal === "object") {
+      if ("red" in rawVal && "green" in rawVal && "blue" in rawVal) {
+        return {
+          index: index,
+          displayName: name,
+          kind: "color",
+          value: {
+            r: Math.round(rawVal.red),
+            g: Math.round(rawVal.green),
+            b: Math.round(rawVal.blue)
+          },
+          isAdvanced: false
+        };
+      }
+      if ("x" in rawVal && "y" in rawVal) {
+        return {
+          index: index,
+          displayName: name,
+          kind: "point2d",
+          value: [rawVal.x, rawVal.y],
+          isAdvanced: false
+        };
+      }
+    }
+
+    return null;
+  }
+
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
       var payload = JSON.parse(payloadJson);
       var seq = getActiveSequence();
-      if (!seq) {
-        return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
-      }
-
-      if (!payload.assetPath) {
-        return toJson({ ok: false, error: "Preset belum memiliki file aset (.mogrt / .prproj / media)." });
-      }
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+      if (!payload.assetPath) return toJson({ ok: false, error: "Preset belum memiliki file aset." });
 
       var targetBin = findOrCreateBin("Nugrahave Presets");
       var imported = app.project.importFiles([payload.assetPath], true, targetBin, false);
-      if (!imported) {
-        return toJson({ ok: false, error: "Gagal mengimpor file aset ke project." });
-      }
+      if (!imported) return toJson({ ok: false, error: "Gagal mengimpor file aset." });
 
       var clipItem = targetBin.children[targetBin.children.numItems - 1];
-      if (!clipItem) {
-        return toJson({ ok: false, error: "Item hasil import tidak ditemukan." });
-      }
+      if (!clipItem) return toJson({ ok: false, error: "Item hasil import tidak ditemukan." });
 
       var timeSec = seq.getPlayerPosition().seconds;
       var videoTracks = seq.videoTracks;
       var targetTrack = videoTracks.numTracks > 0 ? videoTracks[0] : null;
-      if (!targetTrack) {
-        return toJson({ ok: false, error: "Video track tidak tersedia." });
-      }
+      if (!targetTrack) return toJson({ ok: false, error: "Video track tidak tersedia." });
 
       targetTrack.insertClip(clipItem, timeSec);
       return toJson({ ok: true, message: "Preset dipasang di " + timeSec.toFixed(2) + "s." });
@@ -56,42 +173,54 @@
     }
   };
 
+  $.global.nugrahaveGetSelectionSignature = function () {
+    try {
+      var seq = getActiveSequence();
+      if (!seq) return "NO_SEQ";
+      var sel = seq.getSelection();
+      if (!sel || sel.length === 0) return "NONE";
+      var c = sel[0];
+      var compCount = c.components ? c.components.numItems : 0;
+      return (c.nodeId || c.name || "") + "|" + compCount;
+    } catch (e) {
+      return "ERR";
+    }
+  };
+
   $.global.nugrahaveGetSelectedEffects = function () {
     try {
       var seq = getActiveSequence();
-      if (!seq) {
-        return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
-      }
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
 
       var selection = seq.getSelection();
       if (!selection || selection.length === 0) {
-        return toJson({ ok: true, clipName: null, components: [] });
+        return toJson({ ok: true, signature: "NONE", clipName: null, isMogrt: false, components: [] });
       }
 
       var clip = selection[0];
       var comps = [];
+      var isMogrt = false;
+
       if (clip.components) {
         for (var i = 0; i < clip.components.numItems; i++) {
           var comp = clip.components[i];
+          var match = String(comp.matchName || "");
+          if (match.indexOf("AE.Mogrt") !== -1 || match.indexOf("Graphic") !== -1) {
+            isMogrt = true;
+          }
+
           var props = [];
           if (comp.properties) {
             for (var p = 0; p < comp.properties.numItems; p++) {
-              var prop = comp.properties[p];
-              var val = prop.getValue();
-              if (typeof val === "number" || typeof val === "boolean" || typeof val === "string") {
-                props.push({
-                  index: p,
-                  displayName: prop.displayName,
-                  value: val,
-                  type: typeof val
-                });
-              }
+              var norm = normalizeProperty(comp.properties[p], p);
+              if (norm) props.push(norm);
             }
           }
+
           comps.push({
             index: i,
             displayName: comp.displayName,
-            matchName: comp.matchName,
+            matchName: match,
             properties: props
           });
         }
@@ -99,7 +228,9 @@
 
       return toJson({
         ok: true,
+        signature: (clip.nodeId || clip.name || "") + "|" + comps.length,
         clipName: clip.name || "Selected Clip",
+        isMogrt: isMogrt,
         components: comps
       });
     } catch (e) {
@@ -125,7 +256,25 @@
       var prop = comp.properties[data.propertyIndex];
       if (!prop) return toJson({ ok: false, error: "Property tidak ditemukan." });
 
-      prop.setValue(data.value, true);
+      var val = data.value;
+      if (data.kind === "color" && val && typeof val === "object") {
+        prop.setValue([255, val.r, val.g, val.b], true);
+      } else if (data.kind === "mogrt_text") {
+        try {
+          var currentRaw = prop.getValue();
+          if (typeof currentRaw === "string" && currentRaw.trim().charAt(0) === "{") {
+            var parsed = JSON.parse(currentRaw);
+            if (parsed && parsed.textEditValue) {
+              parsed.textEditValue = [String(val)];
+              prop.setValue(JSON.stringify(parsed), true);
+              return toJson({ ok: true });
+            }
+          }
+        } catch (_) {}
+        prop.setValue(String(val), true);
+      } else {
+        prop.setValue(val, true);
+      }
       return toJson({ ok: true });
     } catch (e) {
       return toJson({ ok: false, error: e.toString() });

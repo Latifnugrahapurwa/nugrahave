@@ -1,3 +1,85 @@
 {
-  "presets": []
+  "presets": [
+    {
+      "id": "user-1797936933312-az1q",
+      "name": "Render Title 01",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 01.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933314-vjp0",
+      "name": "Render Title 02",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 02.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933316-h3fz",
+      "name": "Render Title 03",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 03.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933318-k4cj",
+      "name": "Render Title 04",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 04.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933319-aaom",
+      "name": "Render Title 05",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 05.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933321-jlt0",
+      "name": "Render Title 06",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 06.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933323-xhrt",
+      "name": "Render Title 07",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 07.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933325-17fa",
+      "name": "Render Title 08",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 08.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933327-hr7q",
+      "name": "Render Title 09",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "C:\\Users\\Lenovo\\AppData\\Roaming\\Adobe\\CEP\\extensions\\Nugrahave\\presets\\user\\assets\\Render Title 09.mogrt",
+      "previewPath": "",
+      "source": "user"
+    }
+  ]
 }
