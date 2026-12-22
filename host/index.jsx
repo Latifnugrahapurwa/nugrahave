@@ -3,6 +3,10 @@
     return JSON.stringify(obj);
   }
 
+  function trimStr(s) {
+    return String(s).replace(/^\s+|\s+$/g, "");
+  }
+
   function getActiveSequence() {
     if (!app || !app.project) return null;
     return app.project.activeSequence || null;
@@ -21,7 +25,7 @@
 
   function looksLikeRawIdOrJson(val) {
     if (typeof val !== "string") return false;
-    var s = val.trim();
+    var s = trimStr(val);
     if (s.charAt(0) === "{" && s.indexOf("textEditValue") !== -1) return true;
     if (/^[0-9a-fA-F\-;]{32,}$/.test(s)) return true;
     if (s.charAt(0) === "*" && s.length > 20) return true;
@@ -30,7 +34,7 @@
 
   function extractTextFromMogrtJson(val) {
     if (typeof val !== "string") return val;
-    var s = val.trim();
+    var s = trimStr(val);
     if (s.charAt(0) !== "{") return val;
     try {
       var parsed = JSON.parse(s);
@@ -66,7 +70,7 @@
     var lowerName = name.toLowerCase();
     var isRaw = looksLikeRawIdOrJson(rawVal) || lowerName === "*help";
 
-    if (name === "Source Text" && typeof rawVal === "string" && rawVal.trim().charAt(0) === "{") {
+    if (name === "Source Text" && typeof rawVal === "string" && trimStr(rawVal).charAt(0) === "{") {
       return {
         index: index,
         displayName: name,
@@ -262,7 +266,7 @@
       } else if (data.kind === "mogrt_text") {
         try {
           var currentRaw = prop.getValue();
-          if (typeof currentRaw === "string" && currentRaw.trim().charAt(0) === "{") {
+          if (typeof currentRaw === "string" && trimStr(currentRaw).charAt(0) === "{") {
             var parsed = JSON.parse(currentRaw);
             if (parsed && parsed.textEditValue) {
               parsed.textEditValue = [String(val)];
