@@ -57,17 +57,20 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 .adobe-prop-scroll { flex: 1; overflow-y: auto; background: #1d1d1d; }
 
 .comp-card { border-bottom: 1px solid #2f2f2f; }
-.comp-summary { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #262626; color: #e6e6e6; border: none; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+.comp-summary { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #262626; color: #e6e6e6; border: none; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
 .comp-summary:hover { background: #2d2d2d; }
-.comp-chevron { margin-right: 6px; font-size: 10px; color: #999; display: inline-block; width: 10px; }
-.comp-body { display: none; padding: 4px 12px 10px; background: #1d1d1d; }
+.comp-chevron { margin-right: 6px; font-size: 10px; color: #aaa; display: inline-block; width: 10px; }
+.comp-body { display: none; padding: 6px 12px 10px; background: #1d1d1d; }
 .comp-card.open .comp-body { display: block; }
 
-.mogrt-subgroup { margin-top: 6px; padding-top: 6px; border-top: 1px solid #2b2b2b; }
-.mogrt-subgroup:first-child { margin-top: 0; padding-top: 2px; border-top: none; }
-.mogrt-subgroup-title { font-size: 11px; font-weight: 600; color: #b8b8b8; margin-bottom: 4px; }
+.mogrt-subgroup { margin-top: 6px; border: 1px solid #2b2b2b; border-radius: 3px; background: #1b1b1b; }
+.mogrt-subgroup:first-child { margin-top: 0; }
+.mogrt-subgroup-header { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #242424; color: #d8d8d8; border: none; padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer; text-align: left; }
+.mogrt-subgroup-header:hover { background: #2c2c2c; }
+.mogrt-subgroup-body { display: none; padding: 6px 10px 8px; }
+.mogrt-subgroup.open .mogrt-subgroup-body { display: block; }
 
-.prop-row { display: grid; grid-template-columns: 128px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 11px; }
+.prop-row { display: grid; grid-template-columns: 140px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 11px; }
 .prop-row.stacked { grid-template-columns: 1fr auto; }
 .prop-row.stacked .prop-label { grid-column: 1 / -1; margin-bottom: -2px; color: #d6d6d6; font-weight: 600; }
 
@@ -76,13 +79,13 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 .prop-control input[type="range"] { flex: 1; height: 3px; accent-color: #2d8ceb; }
 .prop-control input[type="number"],
 .prop-control input[type="text"] { background: #141414; color: #4ba3ff; border: 1px solid #353535; border-radius: 3px; padding: 3px 6px; font-size: 11px; width: 78px; }
-.prop-control input[type="color"] { width: 28px; height: 20px; padding: 0; border: 1px solid #4a4a4a; border-radius: 2px; background: transparent; cursor: pointer; }
-.hex-tag { font-size: 11px; color: #9c9c9c; font-family: ui-monospace, Consolas, monospace; }
+.prop-control input[type="color"] { width: 32px; height: 22px; padding: 0; border: 1px solid #555; border-radius: 2px; background: transparent; cursor: pointer; }
+.hex-tag { font-size: 11px; color: #bdbdbd; font-family: ui-monospace, Consolas, monospace; }
 .vec-group { display: flex; gap: 5px; align-items: center; }
 .vec-tag { font-size: 10px; color: #8c8c8c; }
 
 .mogrt-text-card { width: 100%; display: flex; flex-direction: column; gap: 6px; }
-.mogrt-text-card textarea { width: 100%; min-height: 48px; background: #141414; color: #f0f0f0; border: 1px solid #353535; border-radius: 3px; padding: 5px 7px; font-size: 12px; resize: vertical; }
+.mogrt-text-card textarea { width: 100%; min-height: 52px; background: #141414; color: #f0f0f0; border: 1px solid #353535; border-radius: 3px; padding: 5px 7px; font-size: 12px; resize: vertical; }
 .mogrt-font-row { display: grid; grid-template-columns: 1.4fr 1fr 72px; gap: 6px; }
 .mogrt-font-row input { width: 100% !important; color: #e2e2e2 !important; }
 

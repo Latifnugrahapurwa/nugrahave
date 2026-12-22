@@ -30,19 +30,10 @@
     return root.createBin(binName);
   }
 
-  function looksLikeGroupHeaderValue(val) {
+  function looksLikeGuid(val) {
     if (typeof val !== "string") return false;
     var s = trimStr(val);
-    return /^[0-9a-fA-F\-;]{32,}$/.test(s);
-  }
-
-  function looksLikeRawIdOrJson(val) {
-    if (typeof val !== "string") return false;
-    var s = trimStr(val);
-    if (s.charAt(0) === "{" && s.indexOf("textEditValue") !== -1) return true;
-    if (/^[0-9a-fA-F\-;]{32,}$/.test(s)) return true;
-    if (s.charAt(0) === "*" && s.length > 20) return true;
-    return false;
+    return /^[0-9a-fA-F\-;]{30,}$/.test(s);
   }
 
   function parseMogrtTextJson(val) {
@@ -80,77 +71,78 @@
     return { r: (u >> 16) & 255, g: (u >> 8) & 255, b: u & 255 };
   }
 
-  function inferGroupFromName(rawName, currentGroup) {
-    var low = String(rawName || "").toLowerCase();
-    if (low.indexOf("color") !== -1 || low.indexOf("bg color") !== -1 || low.indexOf("gradient color") !== -1) {
-      return "Color Controls";
-    }
-    if (low.indexOf("footage") !== -1 || low.indexOf("media") !== -1 || low.indexOf("in point") !== -1) {
-      return "Media";
-    }
-    if (low.indexOf("tracking") !== -1 || low.indexOf("line spacing") !== -1 || low.indexOf("source text") !== -1) {
-      return "Text";
-    }
-    return currentGroup || "General";
-  }
-
   function normalizeProperty(prop, index) {
     var rawName = String(prop.displayName || ("Param " + index));
     var displayName = cleanDisplayLabel(rawName) || rawName;
+    var lowerName = rawName.toLowerCase();
+
+    // Lewati properti bantuan internal yang tidak ada di Properties UI
+    if (lowerName === "*help" || lowerName === "help") {
+      return null;
+    }
+
     var rawVal;
     try {
       rawVal = prop.getValue();
     } catch (_) {
-      return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: "(unreadable)", isAdvanced: true };
+      return null;
     }
 
-    if (rawVal === null || rawVal === undefined) {
-      return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: "", isAdvanced: true };
+    // Jika nilai kosong / null, kemungkinan besar adalah group header (seperti BG, Wipe, Line, Target, Texts, Box)
+    if (rawVal === null || rawVal === undefined || rawVal === "") {
+      return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName };
     }
 
-    var lowerName = rawName.toLowerCase();
-
-    if (looksLikeGroupHeaderValue(rawVal)) {
-      return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName, isAdvanced: false };
+    // Jika nilainya GUID, Premiere juga sering menggunakannya sebagai penanda group/section
+    if (looksLikeGuid(rawVal)) {
+      return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName };
     }
 
+    // Deteksi Source Text / JSON teks MOGRT
     if (rawName === "Source Text" || (typeof rawVal === "string" && trimStr(rawVal).indexOf('"textEditValue"') !== -1)) {
       var meta = parseMogrtTextJson(rawVal);
       return {
         index: index,
-        displayName: "Your Text Here",
+        displayName: displayName === "Source Text" ? "Your Text Here" : displayName,
         rawName: rawName,
         kind: "mogrt_text",
         value: meta.text,
         font: meta.font,
         fontStyle: meta.fontStyle,
         fontSize: meta.fontSize,
-        rawJson: rawVal,
-        isAdvanced: false
+        rawJson: rawVal
       };
     }
 
-    var isRaw = looksLikeRawIdOrJson(rawVal) || lowerName === "*help";
-
+    // Warna (integer atau object RGB)
     if (lowerName.indexOf("color") !== -1 && typeof rawVal === "number") {
       var rgb = intColorToRgb(rawVal);
-      if (rgb) return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: rgb, isAdvanced: false };
+      if (rgb) return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: rgb };
     }
 
-    if (typeof rawVal === "number" || typeof rawVal === "boolean" || typeof rawVal === "string") {
-      return {
-        index: index,
-        displayName: displayName,
-        rawName: rawName,
-        kind: typeof rawVal,
-        value: isRaw ? String(rawVal).slice(0, 64) + "..." : rawVal,
-        isAdvanced: isRaw
-      };
+    if (typeof rawVal === "number" || typeof rawVal === "boolean") {
+      return { index: index, displayName: displayName, rawName: rawName, kind: typeof rawVal, value: rawVal };
+    }
+
+    if (typeof rawVal === "string") {
+      var s = trimStr(rawVal);
+      // Abaikan string yang benar-benar raw binary/ID panjang tak terbaca
+      if (s.charAt(0) === "*" && s.length > 24) return null;
+      return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: rawVal };
     }
 
     if (rawVal instanceof Array) {
-      if (rawVal.length === 2) return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: rawVal, isAdvanced: false };
-      return { index: index, displayName: displayName, rawName: rawName, kind: "array", value: rawVal, isAdvanced: true };
+      if (rawVal.length === 2) {
+        return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: rawVal };
+      }
+      if (rawVal.length === 4 && lowerName.indexOf("color") !== -1) {
+        // Format [A, R, G, B] atau [R, G, B, A]
+        var r = Math.round(Number(rawVal[1]) <= 1 ? rawVal[1] * 255 : rawVal[1]);
+        var g = Math.round(Number(rawVal[2]) <= 1 ? rawVal[2] * 255 : rawVal[2]);
+        var b = Math.round(Number(rawVal[3]) <= 1 ? rawVal[3] * 255 : rawVal[3]);
+        return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: { r: r, g: g, b: b } };
+      }
+      return { index: index, displayName: displayName, rawName: rawName, kind: "array", value: rawVal };
     }
 
     if (typeof rawVal === "object") {
@@ -160,16 +152,15 @@
           displayName: displayName,
           rawName: rawName,
           kind: "color",
-          value: { r: Math.round(rawVal.red), g: Math.round(rawVal.green), b: Math.round(rawVal.blue) },
-          isAdvanced: false
+          value: { r: Math.round(rawVal.red), g: Math.round(rawVal.green), b: Math.round(rawVal.blue) }
         };
       }
       if ("x" in rawVal && "y" in rawVal) {
-        return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: [rawVal.x, rawVal.y], isAdvanced: false };
+        return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: [rawVal.x, rawVal.y] };
       }
     }
 
-    return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: String(rawVal), isAdvanced: true };
+    return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: String(rawVal) };
   }
 
   $.global.nugrahavePickFolder = function () {
@@ -278,12 +269,16 @@
           var comp = clip.components[i];
           var match = String(comp.matchName || "");
           var compName = String(comp.displayName || ("Component " + i));
-          if (match.indexOf("AE.Mogrt") !== -1 || match.indexOf("Graphic") !== -1 || compName === "Graphic Parameters") {
-            isMogrt = true;
-          }
+          var isGraphicComp = (
+            match.indexOf("AE.Mogrt") !== -1 ||
+            match.indexOf("Graphic") !== -1 ||
+            compName === "Graphic Parameters" ||
+            compName === "Essential Graphics"
+          );
+          if (isGraphicComp) isMogrt = true;
 
           var props = [];
-          var currentGroup = isMogrt ? "Global Controls" : "General";
+          var currentGroup = "General";
           if (comp.properties) {
             for (var p = 0; p < comp.properties.numItems; p++) {
               var norm = normalizeProperty(comp.properties[p], p);
@@ -292,14 +287,15 @@
                 currentGroup = norm.displayName;
                 continue;
               }
-              norm.groupName = isMogrt ? inferGroupFromName(norm.rawName, currentGroup) : currentGroup;
+              norm.groupName = currentGroup;
               props.push(norm);
             }
           }
 
           comps.push({
             index: i,
-            displayName: compName === "Graphic Parameters" ? "Templates (MOGRT)" : compName,
+            displayName: isGraphicComp ? "Templates (MOGRT)" : compName,
+            isGraphicComp: isGraphicComp,
             matchName: match,
             properties: props
           });

@@ -13,7 +13,6 @@
   const tabEffectsEl = document.getElementById("tabEffects");
   const panelPresetsEl = document.getElementById("panelPresets");
   const panelEffectsEl = document.getElementById("panelEffects");
-  const modeToggleBtnEl = document.getElementById("modeToggleBtn");
   const refreshBtnEl = document.getElementById("refreshBtn");
 
   const folderNavEl = document.getElementById("folderNav");
@@ -27,10 +26,9 @@
   let allPresets = [];
   let selectedFolder = "ALL";
   let lastSignature = "";
-  let lastEffectsData = null;
   let isSyncing = false;
-  let showAdvanced = false;
-  let openComponents = new Set(["Templates (MOGRT)", "Graphic Parameters", "Motion", "Opacity"]);
+  let openComponents = new Set(["Templates (MOGRT)"]);
+  let openSubGroups = new Set();
 
   const ALLOWED_EXT = new Set([".mogrt", ".prproj", ".prfpset", ".mp4", ".mov"]);
 
@@ -81,7 +79,6 @@
 
   function pickFolderNativeExplorer() {
     return new Promise((resolve) => {
-      // Gunakan Windows File Explorer modern (IFileOpenDialog + FOS_PICKFOLDERS) via PowerShell STA
       const psCmd = [
         "$code = @'",
         "using System;",
@@ -118,7 +115,7 @@
         "  public static string Pick(string title) {",
         "    IFileDialog dlg = (IFileDialog)new FileOpenDialog();",
         "    uint opts; dlg.GetOptions(out opts);",
-        "    dlg.SetOptions(opts | 0x00000020u | 0x00000800u); // FOS_PICKFOLDERS | FOS_PATHMUSTEXIST",
+        "    dlg.SetOptions(opts | 0x00000020u | 0x00000800u);",
         "    dlg.SetTitle(title);",
         "    dlg.SetOkButtonLabel(\"Pilih folder\");",
         "    int hr = dlg.Show(IntPtr.Zero);",
@@ -150,7 +147,6 @@
             resolve({ ok: false, cancelled: true });
             return;
           }
-          // Fallback ke dialog ExtendScript bila Explorer COM gagal di lingkungan tertentu
           const fallback = await evalHost("nugrahavePickFolder()");
           resolve(fallback);
         }
@@ -542,18 +538,23 @@
       return;
     }
 
-    labelEl.textContent = res.clipName + (res.isMogrt ? "  ·  MOGRT" : "");
+    labelEl.textContent = "Clip: " + res.clipName + (res.isMogrt ? "  ·  MOGRT" : "");
     indicatorEl.textContent = "Synced";
     containerEl.innerHTML = "";
 
-    const preferredOrder = ["Global Controls", "Color Controls", "Text", "Media", "General"];
+    const comps = res.components || [];
+    // Urutkan agar Templates (MOGRT) selalu berada di paling atas seperti panel Properties
+    const sortedComps = [
+      ...comps.filter((c) => c.isGraphicComp),
+      ...comps.filter((c) => !c.isGraphicComp)
+    ];
 
-    (res.components || []).forEach((comp) => {
-      const visibleProps = (comp.properties || []).filter((p) => showAdvanced || !p.isAdvanced);
+    sortedComps.forEach((comp) => {
+      const visibleProps = comp.properties || [];
       if (!visibleProps.length) return;
 
       const card = document.createElement("div");
-      const isOpen = openComponents.has(comp.displayName);
+      const isOpen = openComponents.has(comp.displayName) || comp.isGraphicComp;
       card.className = "comp-card" + (isOpen ? " open" : "");
 
       const summary = document.createElement("button");
@@ -577,21 +578,30 @@
         subGroups.get(g).push(prop);
       });
 
-      const orderedKeys = [
-        ...preferredOrder.filter((k) => subGroups.has(k)),
-        ...Array.from(subGroups.keys()).filter((k) => !preferredOrder.includes(k))
-      ];
-
-      if (orderedKeys.length > 1 || (orderedKeys.length === 1 && orderedKeys[0] !== "General")) {
-        orderedKeys.forEach((groupName) => {
-          const items = subGroups.get(groupName) || [];
+      if (subGroups.size > 1 || (subGroups.size === 1 && !subGroups.has("General"))) {
+        subGroups.forEach((items, groupName) => {
+          const sgKey = `${comp.displayName}::${groupName}`;
+          const sgOpen = openSubGroups.has(sgKey) || (comp.isGraphicComp && openSubGroups.size === 0);
           const sg = document.createElement("div");
-          sg.className = "mogrt-subgroup";
-          const title = document.createElement("div");
-          title.className = "mogrt-subgroup-title";
-          title.textContent = groupName;
-          sg.appendChild(title);
-          items.forEach((prop) => sg.appendChild(buildPropertyRow(comp.index, prop)));
+          sg.className = "mogrt-subgroup" + (sgOpen ? " open" : "");
+
+          const headerBtn = document.createElement("button");
+          headerBtn.className = "mogrt-subgroup-header";
+          headerBtn.innerHTML = `<span><span class="comp-chevron">${sgOpen ? "▾" : "▸"}</span>${groupName}</span><span class="muted">${items.length}</span>`;
+          headerBtn.addEventListener("click", () => {
+            const next = !sg.classList.contains("open");
+            if (next) openSubGroups.add(sgKey);
+            else openSubGroups.delete(sgKey);
+            sg.classList.toggle("open", next);
+            headerBtn.querySelector(".comp-chevron").textContent = next ? "▾" : "▸";
+          });
+
+          const sgBody = document.createElement("div");
+          sgBody.className = "mogrt-subgroup-body";
+          items.forEach((prop) => sgBody.appendChild(buildPropertyRow(comp.index, prop)));
+
+          sg.appendChild(headerBtn);
+          sg.appendChild(sgBody);
           body.appendChild(sg);
         });
       } else {
@@ -618,7 +628,6 @@
 
       const res = await evalHost("nugrahaveGetSelectedEffects()");
       if (!res || !res.ok) lastSignature = "";
-      lastEffectsData = res;
       renderEffectsData(res);
     } finally {
       isSyncing = false;
@@ -626,11 +635,6 @@
   }
 
   if (refreshBtnEl) refreshBtnEl.addEventListener("click", () => { lastSignature = ""; syncSelectedClipEffects(true); });
-  modeToggleBtnEl.addEventListener("click", () => {
-    showAdvanced = !showAdvanced;
-    modeToggleBtnEl.textContent = showAdvanced ? "Mode: All" : "Mode: Simple";
-    if (lastEffectsData) renderEffectsData(lastEffectsData);
-  });
 
   csInterface.addEventListener("com.adobe.csxs.events.PremiereSequenceSelectionChanged", () => syncSelectedClipEffects(true));
   csInterface.addEventListener("documentAfterActivate", () => syncSelectedClipEffects(true));
