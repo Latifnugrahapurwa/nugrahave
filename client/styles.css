@@ -104,3 +104,10 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 .preview-box .preview-motion { position: absolute; inset: 0; }
 .preview-text { padding: 8px; max-width: 100%; overflow: hidden; text-align: center; white-space: pre-line; font-size: 13px; font-weight: 700; color: #cfcfcf; }
 #sizeInput { width: 80px; margin-left: auto; margin-right: 8px; }
+.nav-more { padding: 0 4px; margin-left: 4px; font-weight: 700; }
+.ctx-menu { position: fixed; z-index: 50; min-width: 220px; background: #262626; border: 1px solid #454545; border-radius: 6px; padding: 6px 0; box-shadow: 0 6px 20px rgba(0,0,0,0.6); }
+.ctx-menu > button { display: block; width: 100%; text-align: left; background: none; border: 0; color: #e2e2e2; font-size: 12px; padding: 6px 16px; cursor: pointer; }
+.ctx-menu > button:hover { background: #3a3a3a; }
+.label-row { display: flex; gap: 8px; padding: 9px 16px; border-top: 1px solid #454545; border-bottom: 1px solid #454545; margin: 4px 0; }
+.label-dot { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; color: #ccc; line-height: 16px; cursor: pointer; }
+.label-dot.active { outline: 2px solid #2d8ceb; outline-offset: 2px; }

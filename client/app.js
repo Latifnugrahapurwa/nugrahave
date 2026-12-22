@@ -241,7 +241,8 @@
     const isMogrt = preset.type === "mogrt";
     const info = isMogrt ? mogrtInfo(preset.assetPath) : { texts: [], thumb: "" };
     const own = sidecars(preset.assetPath);
-    const still = own.find((p) => /\.(png|jpg)$/i.test(p));
+    const rendered = renderedPath(preset);
+    const still = fs.existsSync(rendered) ? rendered : own.find((p) => /\.(png|jpg)$/i.test(p));
     const motion = own.find((p) => /\.(gif|webm)$/i.test(p)) || (isMogrt ? "" : preset.assetPath);
 
     const showText = () => {
@@ -249,7 +250,7 @@
         `<span class="preview-text">${esc(info.texts.slice(0, 3).join("\n") || preset.name)}</span>`);
     };
 
-    const src = still ? fileUrl(still) : info.thumb;
+    const src = still ? `${fileUrl(still)}?t=${fs.statSync(still).mtimeMs}` : info.thumb;
     if (src) {
       const img = document.createElement("img");
       img.className = "preview-still";
@@ -337,10 +338,12 @@
   }
 
   function readUserData() {
-    if (!fs.existsSync(userManifestPath)) return { presets: [] };
+    if (!fs.existsSync(userManifestPath)) return { presets: [], removed: [], labels: {} };
     // Manifest rusak: lempar error, jangan sampai tertimpa daftar kosong
     const data = JSON.parse(fs.readFileSync(userManifestPath, "utf8"));
     data.presets = data.presets || [];
+    data.removed = data.removed || [];
+    data.labels = data.labels || {};
     return data;
   }
 
@@ -348,7 +351,7 @@
   function migrateLegacy() {
     const legacy = readJsonSafe(path.join(legacyDir, "manifest.json"), { presets: [] }).presets || [];
     const data = readUserData();
-    const known = new Set(data.presets.map((p) => p.id));
+    const known = new Set([...data.presets.map((p) => p.id), ...data.removed]);
     let changed = false;
 
     const locate = (stored) => {
@@ -381,7 +384,10 @@
     try {
       migrateLegacy();
       const builtIn = readJsonSafe(builtInManifestPath, { presets: [] }).presets || [];
-      const user = readUserData().presets.map((p) => ({
+      const data = readUserData();
+      labels = data.labels;
+      previewLocation = data.previewLocation || "library";
+      const user = data.presets.map((p) => ({
         ...p,
         assetPath: toAbs(p.assetPath),
         previewPath: toAbs(p.previewPath)
@@ -394,6 +400,149 @@
     }
     renderSidebarAndGrid();
   }
+
+  const LABELS = ["", "#c00d0d", "#e8c30a", "#14a32a", "#1db8ac", "#1c84f5", "#9a3fe8", "#e0408c"];
+  const previewsDir = path.join(dataDir, "previews");
+  let labels = {};
+  let previewLocation = "library";
+  let focusFolder = "";
+  let busy = false;
+  let menuEl = null;
+
+  const renderedPath = (p) => previewLocation === "beside"
+    ? p.assetPath.slice(0, -path.extname(p.assetPath).length) + ".png"
+    : path.join(previewsDir, `${safeName(p.id)}.png`);
+
+  function updateData(change) {
+    const data = readUserData();
+    change(data);
+    writeJsonSafe(userManifestPath, data);
+    loadPresets();
+  }
+
+  function closeMenu() {
+    if (menuEl) menuEl.remove();
+    menuEl = null;
+  }
+
+  function showInExplorer(dir) {
+    fs.mkdirSync(dir, { recursive: true });
+    execFile("explorer", [dir]);
+  }
+
+  function removeFolder(folder) {
+    if (!window.confirm(`Hapus folder "${folder}" dari library? Salinan file di Nugrahave ikut dihapus, file sumber asli tidak.`)) return;
+    updateData((data) => {
+      const gone = data.presets.filter((p) => (p.folder || p.category || "User") === folder);
+      data.presets = data.presets.filter((p) => !gone.includes(p));
+      const kept = new Set(data.presets.map((p) => toAbs(p.assetPath)));
+      gone.forEach((p) => {
+        data.removed.push(p.id);
+        const file = toAbs(p.assetPath);
+        if (!kept.has(file) && file.startsWith(userAssetsDir + path.sep)) {
+          try { fs.unlinkSync(file); } catch (_) {}
+        }
+      });
+      delete data.labels[folder];
+    });
+    selectedFolder = "ALL";
+    focusFolder = "";
+    renderSidebarAndGrid();
+    setStatus(`Folder "${folder}" dihapus.`);
+  }
+
+  async function renderPreviews(folder, onlyMissing) {
+    if (busy) return;
+    const list = allPresets.filter((p) => p.folder === folder && p.type === "mogrt" &&
+      (!onlyMissing || !fs.existsSync(renderedPath(p))));
+    if (!list.length) {
+      setStatus("Tidak ada pratinjau yang perlu dirender.");
+      return;
+    }
+    if (!window.confirm(`Render ${list.length} pratinjau? Tiap preset dipasang sementara di sequence aktif lalu dihapus lagi. Disarankan memakai project kosong, dan jangan sentuh timeline selama proses.`)) return;
+    busy = true;
+    let done = 0;
+    let error = "";
+    for (const preset of list) {
+      setStatus(`Render ${done + 1}/${list.length}: ${preset.name}...`);
+      const output = renderedPath(preset);
+      fs.mkdirSync(path.dirname(output), { recursive: true });
+      const payload = escapeJsString(JSON.stringify({
+        assetPath: preset.assetPath,
+        duration: mogrtInfo(preset.assetPath).duration,
+        output
+      }));
+      const res = await evalHost(`nugrahaveRenderPreview('${payload}')`);
+      if (!res || !res.ok) {
+        error = (res && res.error) || "Gagal merender.";
+        break;
+      }
+      done++;
+    }
+    busy = false;
+    renderSidebarAndGrid();
+    setStatus(error ? `Render berhenti (${done}/${list.length}): ${error}` : `${done} pratinjau dirender.`);
+  }
+
+  function openMenu(folder, x, y) {
+    closeMenu();
+    menuEl = document.createElement("div");
+    menuEl.className = "ctx-menu";
+    menuEl.addEventListener("click", (e) => e.stopPropagation());
+    const item = (text, action) => {
+      const btn = document.createElement("button");
+      btn.textContent = text;
+      btn.addEventListener("click", () => {
+        closeMenu();
+        try { action(); } catch (e) { setStatus(`Error: ${e.message}`); }
+      });
+      menuEl.appendChild(btn);
+    };
+    const first = allPresets.find((p) => p.folder === folder);
+    const setLocation = (value) => updateData((d) => { d.previewLocation = value; });
+    const mark = (value) => (previewLocation === value ? "✓ " : "\u2003");
+
+    item("Show in Explorer", () => showInExplorer(path.dirname(first.assetPath)));
+    item("Reload", () => { infoCache.clear(); loadPresets(); setStatus("Dimuat ulang."); });
+    item("Remove from User Library", () => removeFolder(folder));
+    item("Previews Location ▸", () => {
+      openMenu(folder, x, y);
+      menuEl.innerHTML = "";
+      item(`${mark("library")}Folder Nugrahave`, () => setLocation("library"));
+      item(`${mark("beside")}Di samping file preset`, () => setLocation("beside"));
+      item("Buka folder pratinjau", () => showInExplorer(previewLocation === "beside" ? path.dirname(first.assetPath) : previewsDir));
+    });
+    item("Render Missing Previews", () => renderPreviews(folder, true));
+    item("Re-render All Previews", () => renderPreviews(folder, false));
+    item(focusFolder ? "Unfocus Folder" : "Focus Folder", () => {
+      focusFolder = focusFolder ? "" : folder;
+      selectedFolder = folder;
+      renderSidebarAndGrid();
+    });
+
+    const row = document.createElement("div");
+    row.className = "label-row";
+    LABELS.forEach((color) => {
+      const dot = document.createElement("button");
+      dot.className = "label-dot" + ((labels[folder] || "") === color ? " active" : "");
+      dot.style.background = color || "transparent";
+      dot.textContent = color ? "" : "⊘";
+      dot.addEventListener("click", () => {
+        closeMenu();
+        updateData((d) => { d.labels[folder] = color; });
+      });
+      row.appendChild(dot);
+    });
+    menuEl.appendChild(row);
+    item("Clear all labels", () => updateData((d) => { d.labels = {}; }));
+
+    document.body.appendChild(menuEl);
+    menuEl.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menuEl.offsetWidth - 4))}px`;
+    menuEl.style.top = `${Math.max(4, Math.min(y, window.innerHeight - menuEl.offsetHeight - 4))}px`;
+  }
+
+  document.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
   function renderSidebarAndGrid() {
     const q = (searchInputEl.value || "").toLowerCase().trim();
@@ -413,11 +562,25 @@
         selectedFolder = id;
         renderSidebarAndGrid();
       });
+      if (id !== "ALL") {
+        if (labels[id]) btn.style.boxShadow = `inset 4px 0 0 ${LABELS.includes(labels[id]) ? labels[id] : "transparent"}`;
+        const more = document.createElement("span");
+        more.className = "nav-more";
+        more.textContent = "⋯";
+        const open = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openMenu(id, e.clientX, e.clientY);
+        };
+        more.addEventListener("click", open);
+        btn.addEventListener("contextmenu", open);
+        btn.appendChild(more);
+      }
       folderNavEl.appendChild(btn);
     };
 
     addNavBtn("ALL", "All Presets", allPresets.length, "🗂");
-    folders.forEach((f) => addNavBtn(f, f, folderCounts.get(f), "📁"));
+    folders.filter((f) => !focusFolder || f === focusFolder).forEach((f) => addNavBtn(f, f, folderCounts.get(f), "📁"));
 
     const filtered = allPresets.filter((p) => {
       const f = p.folder || "Lainnya";

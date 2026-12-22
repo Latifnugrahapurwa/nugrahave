@@ -255,6 +255,51 @@
 
   var NO_TRACK = "Tidak ada track video kosong di atas klip pada posisi playhead. Tambahkan 1 track video.";
 
+  // Pasang sementara, ekspor satu frame dari tengah klip, lalu kembalikan timeline
+  $.global.nugrahaveRenderPreview = function (payloadJson) {
+    var seq = null, clip = null, oldPos = null, muted = [];
+    try {
+      var payload = JSON.parse(payloadJson);
+      seq = getActiveSequence();
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+      var pos = seq.getPlayerPosition();
+      var from = pos.seconds;
+      var dur = Number(payload.duration) || 4;
+      var track = findVideoTrack(seq, from, from + dur, false);
+      if (track < 0) return toJson({ ok: false, error: NO_TRACK });
+      clip = seq.importMGT(payload.assetPath, pos.ticks, track, findAudioTrack(seq, from, from + dur));
+      if (!clip) return toJson({ ok: false, error: "importMGT gagal." });
+
+      for (var i = 0; i < seq.videoTracks.numTracks; i++) {
+        muted[i] = seq.videoTracks[i].isMuted();
+        seq.videoTracks[i].setMute(i === track ? 0 : 1);
+      }
+      oldPos = pos.ticks;
+      seq.setPlayerPosition(String(Math.round(Number(pos.ticks) + (dur / 2) * 254016000000)));
+
+      app.enableQE();
+      var qeSeq = qe.project.getActiveSequence();
+      var out = new File(payload.output);
+      if (out.exists) out.remove();
+      var stem = payload.output.replace(/\.png$/i, "");
+      qeSeq.exportFramePNG(qeSeq.CTI.timecode, stem);
+      if (!new File(payload.output).exists) {
+        var raw = new File(stem);
+        if (raw.exists) raw.rename(new File(payload.output).name);
+      }
+      if (!new File(payload.output).exists) return toJson({ ok: false, error: "Frame tidak berhasil diekspor." });
+      return toJson({ ok: true });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    } finally {
+      try { if (clip) clip.remove(false, false); } catch (_) {}
+      for (var m = 0; m < muted.length; m++) {
+        try { seq.videoTracks[m].setMute(muted[m] ? 1 : 0); } catch (_) {}
+      }
+      try { if (oldPos !== null) seq.setPlayerPosition(String(oldPos)); } catch (_) {}
+    }
+  };
+
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
       var payload = JSON.parse(payloadJson);
