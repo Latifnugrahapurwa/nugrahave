@@ -243,6 +243,17 @@
       if (needAudio && t < seq.audioTracks.numTracks && !isFree(seq.audioTracks[t], from, to)) continue;
       return t;
     }
+    return addVideoTrack(seq);
+  }
+
+  // Tidak ada track kosong: tambahkan satu track video di paling atas (API QE)
+  function addVideoTrack(seq) {
+    try {
+      var before = seq.videoTracks.numTracks;
+      app.enableQE();
+      qe.project.getActiveSequence().addTracks(1, before, 0);
+      if (seq.videoTracks.numTracks > before) return seq.videoTracks.numTracks - 1;
+    } catch (_) {}
     return -1;
   }
 
@@ -302,6 +313,43 @@
         try { seq.videoTracks[m].setMute(muted[m] ? 1 : 0); } catch (_) {}
       }
       try { if (oldPos !== null) seq.setPlayerPosition(String(oldPos)); } catch (_) {}
+    }
+  };
+
+  // Gambar penanda sudah dijatuhkan Premiere di posisi kursor: tukar dengan MOGRT
+  $.global.nugrahaveReplaceMarker = function (payloadJson) {
+    try {
+      var payload = JSON.parse(payloadJson);
+      var seq = getActiveSequence();
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+      var marker = null, track = -1;
+      for (var t = 0; t < seq.videoTracks.numTracks && !marker; t++) {
+        var clips = seq.videoTracks[t].clips;
+        for (var i = 0; i < clips.numItems; i++) {
+          if (String(clips[i].name).indexOf(payload.marker) === 0) { marker = clips[i]; track = t; break; }
+        }
+      }
+      if (!marker) return toJson({ ok: false, notFound: true });
+
+      var ticks = marker.start.ticks;
+      var from = marker.start.seconds;
+      var item = marker.projectItem;
+      marker.remove(false, false);
+      try {
+        var bin = findOrCreateBin("Nugrahave Drop");
+        item.moveBin(bin);
+        bin.deleteBin();
+      } catch (_) {}
+
+      var to = from + (Number(payload.duration) || 10);
+      if (!isFree(seq.videoTracks[track], from, to)) track = findVideoTrack(seq, from, to, false);
+      if (track < 0) return toJson({ ok: false, error: NO_TRACK });
+      if (!seq.importMGT(payload.assetPath, ticks, track, findAudioTrack(seq, from, to))) {
+        return toJson({ ok: false, error: "importMGT gagal untuk file ini." });
+      }
+      return toJson({ ok: true, message: "MOGRT dipasang di V" + (track + 1) + " @ " + from.toFixed(2) + "s." });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
     }
   };
 

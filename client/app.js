@@ -195,11 +195,14 @@
     const definition = readZipEntry(file, "definition.json");
     if (definition) {
       try {
-        JSON.parse(definition.toString("utf8").replace(/^\uFEFF/, ""), (k, v) => {
+        const parsed = JSON.parse(definition.toString("utf8").replace(/^\uFEFF/, ""), (k, v) => {
           if (k === "duration" && v && v.scale) info.duration = Math.max(info.duration, v.value / v.scale);
           if (k === "textEditValue" && typeof v === "string" && v.trim()) info.texts.push(v.trim());
           return v;
         });
+        const source = Object.values(parsed.sourceInfoLocalized || {})[0];
+        const d = source && source.duration;
+        if (d && d.scale) info.duration = d.value / d.scale;
       } catch (_) {}
     }
     const png = readZipEntry(file, "thumb.png");
@@ -707,9 +710,49 @@
   document.addEventListener("dragover", () => { dragInside = true; });
   document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) dragInside = false; });
 
-  // MOGRT: lepas di luar panel = pasang di playhead. Video: drag & drop bawaan CEP.
+  // Gambar penanda bernama unik; Premiere menjatuhkannya tepat di posisi kursor
+  function createMarker(preset) {
+    const marker = `__nugrahave_drop_${Date.now()}`;
+    const file = path.join(dataDir, "drop", `${marker}.png`);
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#1c5fa8";
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 32px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(preset.name, 320, 190);
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
+    return { marker, file };
+  }
+
+  async function replaceMarker(preset, marker, outside) {
+    const payload = escapeJsString(JSON.stringify({
+      marker,
+      assetPath: preset.assetPath,
+      duration: mogrtInfo(preset.assetPath).duration
+    }));
+    let res = null;
+    // Premiere butuh sesaat untuk menaruh penanda di timeline
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      res = await evalHost(`nugrahaveReplaceMarker('${payload}')`);
+      if (!res || !res.notFound) break;
+    }
+    if (res && res.notFound) {
+      if (outside) return applyPreset(preset);
+      return setStatus("Seret dibatalkan.");
+    }
+    setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang."}`);
+  }
+
   function makeDraggable(el, preset) {
     const isMogrt = preset.type === "mogrt";
+    let marker = "";
     el.draggable = true;
     el.addEventListener("dragstart", (e) => {
       if (busy || !fs.existsSync(preset.assetPath)) {
@@ -718,18 +761,17 @@
       }
       closeMenu();
       dragInside = true;
-      if (isMogrt) e.dataTransfer.setData("text/plain", preset.name);
-      else e.dataTransfer.setData("com.adobe.cep.dnd.file.0", preset.assetPath);
+      let file = preset.assetPath;
+      if (isMogrt) ({ marker, file } = createMarker(preset));
+      e.dataTransfer.setData("com.adobe.cep.dnd.file.0", file);
       e.dataTransfer.effectAllowed = "copy";
-      setStatus(isMogrt
-        ? `Lepas di area Timeline: ${preset.name} dipasang di posisi playhead.`
-        : `Lepas ${preset.name} di Timeline...`);
+      setStatus(`Lepas ${preset.name} di Timeline...`);
     });
     el.addEventListener("dragend", (e) => {
       const outside = !dragInside || e.clientX < 0 || e.clientY < 0 ||
         e.clientX > window.innerWidth || e.clientY > window.innerHeight;
-      if (isMogrt && outside) applyPreset(preset);
-      else if (isMogrt || e.dataTransfer.dropEffect === "none") setStatus("Seret dibatalkan.");
+      if (isMogrt) replaceMarker(preset, marker, outside);
+      else if (e.dataTransfer.dropEffect === "none") setStatus("Seret dibatalkan.");
       else setStatus(`${preset.name} dijatuhkan ke Premiere.`);
     });
   }
@@ -766,7 +808,7 @@
     filtered.forEach((preset) => {
       const card = document.createElement("div");
       card.className = "card";
-      card.title = `${preset.name} (Seret ke Timeline atau klik dua kali; MOGRT dipasang di posisi playhead)`;
+      card.title = `${preset.name} (Seret ke Timeline atau klik dua kali; klik dua kali memakai posisi playhead)`;
 
       const applyNow = () => applyPreset(preset);
       cardById.set(preset.id, card);
