@@ -702,8 +702,14 @@
     btn.appendChild(more);
   }
 
-  // Drag & drop bawaan CEP: Premiere menerima path file yang dijatuhkan ke Timeline/Project
+  // Lacak apakah kursor yang sedang menyeret masih berada di dalam panel
+  let dragInside = true;
+  document.addEventListener("dragover", () => { dragInside = true; });
+  document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) dragInside = false; });
+
+  // MOGRT: lepas di luar panel = pasang di playhead. Video: drag & drop bawaan CEP.
   function makeDraggable(el, preset) {
+    const isMogrt = preset.type === "mogrt";
     el.draggable = true;
     el.addEventListener("dragstart", (e) => {
       if (busy || !fs.existsSync(preset.assetPath)) {
@@ -711,14 +717,20 @@
         return;
       }
       closeMenu();
-      e.dataTransfer.setData("com.adobe.cep.dnd.file.0", preset.assetPath);
+      dragInside = true;
+      if (isMogrt) e.dataTransfer.setData("text/plain", preset.name);
+      else e.dataTransfer.setData("com.adobe.cep.dnd.file.0", preset.assetPath);
       e.dataTransfer.effectAllowed = "copy";
-      setStatus(`Lepas ${preset.name} di Timeline...`);
+      setStatus(isMogrt
+        ? `Lepas di area Timeline: ${preset.name} dipasang di posisi playhead.`
+        : `Lepas ${preset.name} di Timeline...`);
     });
     el.addEventListener("dragend", (e) => {
-      setStatus(e.dataTransfer.dropEffect === "none"
-        ? "Tidak dijatuhkan. Jika Premiere menolak, klik dua kali untuk pasang di playhead."
-        : `${preset.name} dijatuhkan ke Premiere.`);
+      const outside = !dragInside || e.clientX < 0 || e.clientY < 0 ||
+        e.clientX > window.innerWidth || e.clientY > window.innerHeight;
+      if (isMogrt && outside) applyPreset(preset);
+      else if (isMogrt || e.dataTransfer.dropEffect === "none") setStatus("Seret dibatalkan.");
+      else setStatus(`${preset.name} dijatuhkan ke Premiere.`);
     });
   }
 
@@ -754,7 +766,7 @@
     filtered.forEach((preset) => {
       const card = document.createElement("div");
       card.className = "card";
-      card.title = `${preset.name} (Seret ke Timeline, atau klik dua kali untuk pasang di playhead)`;
+      card.title = `${preset.name} (Seret ke Timeline atau klik dua kali; MOGRT dipasang di posisi playhead)`;
 
       const applyNow = () => applyPreset(preset);
       cardById.set(preset.id, card);
