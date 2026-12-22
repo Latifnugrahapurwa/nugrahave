@@ -86,7 +86,8 @@
     var allCapsArr = (parsed && parsed.fontFSAllCapsValue) || extractJsonFieldArray(s, "fontFSAllCapsValue");
     var smallCapsArr = (parsed && parsed.fontFSSmallCapsValue) || extractJsonFieldArray(s, "fontFSSmallCapsValue");
 
-    if (txtArr && txtArr.length) out.text = txtArr.join("\n");
+    if (typeof txtArr === "string") out.text = txtArr.replace(/\r/g, "\n");
+    else if (txtArr && txtArr.length) out.text = txtArr.join("\n");
     if (fontArr && fontArr.length) out.font = String(fontArr[0]);
     if (styleArr && styleArr.length) out.fontStyle = String(styleArr[0]);
     if (sizeArr && sizeArr.length) out.fontSize = Number(sizeArr[0]);
@@ -151,6 +152,15 @@
       };
     }
 
+    if (lowerName.indexOf("color") !== -1 && typeof prop.getColorValue === "function") {
+      try {
+        var argb = prop.getColorValue();
+        if (argb && argb.length === 4) {
+          return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: { r: argb[1], g: argb[2], b: argb[3] } };
+        }
+      } catch (_) {}
+    }
+
     // Warna (integer atau object RGB)
     if (lowerName.indexOf("color") !== -1 && typeof rawVal === "number") {
       var rgb = intColorToRgb(rawVal);
@@ -210,25 +220,40 @@
     }
   };
 
-  function isFreeFrom(track, timeSec) {
+  function isFree(track, from, to) {
     if (!track || track.isLocked()) return false;
     for (var i = 0; i < track.clips.numItems; i++) {
-      if (track.clips[i].end.seconds > timeSec) return false;
+      var c = track.clips[i];
+      if (c.start.seconds < to && c.end.seconds > from) return false;
     }
     return true;
   }
 
-  // Track video yang kosong mulai dari playhead, agar klip lama tidak tertimpa
-  function findFreeVideoTrack(seq, timeSec, needAudio) {
-    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
-      if (!isFreeFrom(seq.videoTracks[t], timeSec)) continue;
-      if (needAudio && t < seq.audioTracks.numTracks && !isFreeFrom(seq.audioTracks[t], timeSec)) continue;
+  // Track kosong pertama DI ATAS klip yang tampil selama rentang preset
+  function findVideoTrack(seq, from, to, needAudio) {
+    var lowest = 0;
+    for (var v = 0; v < seq.videoTracks.numTracks; v++) {
+      var clips = seq.videoTracks[v].clips;
+      for (var i = 0; i < clips.numItems; i++) {
+        if (clips[i].start.seconds < to && clips[i].end.seconds > from) lowest = v + 1;
+      }
+    }
+    for (var t = lowest; t < seq.videoTracks.numTracks; t++) {
+      if (!isFree(seq.videoTracks[t], from, to)) continue;
+      if (needAudio && t < seq.audioTracks.numTracks && !isFree(seq.audioTracks[t], from, to)) continue;
       return t;
     }
     return -1;
   }
 
-  var NO_TRACK = "Tidak ada track kosong setelah playhead. Tambahkan track video/audio baru.";
+  function findAudioTrack(seq, from, to) {
+    for (var a = 0; a < seq.audioTracks.numTracks; a++) {
+      if (isFree(seq.audioTracks[a], from, to)) return a;
+    }
+    return 0;
+  }
+
+  var NO_TRACK = "Tidak ada track video kosong di atas klip pada posisi playhead. Tambahkan 1 track video.";
 
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
@@ -244,10 +269,11 @@
       var ticks = playerPos.ticks;
 
       if (lowerPath.indexOf(".mogrt") !== -1) {
-        var trackIdx = findFreeVideoTrack(seq, timeSec, true);
+        var endSec = timeSec + (Number(payload.duration) || 10);
+        var trackIdx = findVideoTrack(seq, timeSec, endSec, false);
         if (trackIdx < 0) return toJson({ ok: false, error: NO_TRACK });
         var mgtItem = null;
-        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, trackIdx); } catch (_) {}
+        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, findAudioTrack(seq, timeSec, endSec)); } catch (_) {}
         if (mgtItem) {
           return toJson({ ok: true, message: "MOGRT dipasang di V" + (trackIdx + 1) + " @ " + timeSec.toFixed(2) + "s." });
         }
@@ -264,7 +290,9 @@
         : null;
       if (!clipItem) return toJson({ ok: false, error: "Item hasil import tidak ditemukan di bin." });
 
-      var trackIdx2 = findFreeVideoTrack(seq, timeSec, true);
+      var clipSec = 10;
+      try { clipSec = clipItem.getOutPoint().seconds - clipItem.getInPoint().seconds || 10; } catch (_) {}
+      var trackIdx2 = findVideoTrack(seq, timeSec, timeSec + clipSec, true);
       if (trackIdx2 < 0) return toJson({ ok: false, error: NO_TRACK });
       seq.videoTracks[trackIdx2].overwriteClip(clipItem, timeSec);
       return toJson({ ok: true, message: "Preset dipasang di V" + (trackIdx2 + 1) + " @ " + timeSec.toFixed(2) + "s." });
@@ -370,7 +398,8 @@
 
       var val = data.value;
       if (data.kind === "color" && val && typeof val === "object") {
-        prop.setValue([255, val.r, val.g, val.b], true);
+        if (typeof prop.setColorValue === "function") prop.setColorValue(255, val.r, val.g, val.b, true);
+        else prop.setValue([255, val.r, val.g, val.b], true);
       } else if (data.kind === "mogrt_text") {
         try {
           var currentRaw = prop.getValue();
@@ -384,7 +413,11 @@
               else if (data.field === "italic") parsed.fontFSItalicValue = [Boolean(val)];
               else if (data.field === "allCaps") parsed.fontFSAllCapsValue = [Boolean(val)];
               else if (data.field === "smallCaps") parsed.fontFSSmallCapsValue = [Boolean(val)];
-              else parsed.textEditValue = String(val).split("\n");
+              else {
+                var newText = String(val).replace(/\r?\n/g, "\r");
+                parsed.textEditValue = parsed.textEditValue instanceof Array ? newText.split("\r") : newText;
+                if (parsed.fontTextRunLength) parsed.fontTextRunLength = [newText.length];
+              }
               prop.setValue(JSON.stringify(parsed), true);
               return toJson({ ok: true });
             }

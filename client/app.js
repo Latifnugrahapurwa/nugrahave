@@ -166,6 +166,32 @@
     return Math.round((Number(n) || 0) * 100) / 100;
   }
 
+  // Durasi MOGRT (detik) dari definition.json di dalam zip; 0 jika tidak terbaca
+  function mogrtDuration(file) {
+    try {
+      const buf = fs.readFileSync(file);
+      const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+      let pos = buf.readUInt32LE(end + 16);
+      for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
+        const nameLen = buf.readUInt16LE(pos + 28);
+        if (buf.toString("utf8", pos + 46, pos + 46 + nameLen) === "definition.json") {
+          const local = buf.readUInt32LE(pos + 42);
+          const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+          let data = buf.slice(start, start + buf.readUInt32LE(pos + 20));
+          if (buf.readUInt16LE(pos + 10) === 8) data = require("zlib").inflateRawSync(data);
+          let seconds = 0;
+          JSON.parse(data.toString("utf8").replace(/^\uFEFF/, ""), (k, v) => {
+            if (k === "duration" && v && v.scale) seconds = Math.max(seconds, v.value / v.scale);
+            return v;
+          });
+          return seconds;
+        }
+        pos += 46 + nameLen + buf.readUInt16LE(pos + 30) + buf.readUInt16LE(pos + 32);
+      }
+    } catch (_) {}
+    return 0;
+  }
+
   function walkDirRecursive(dir, rootFolderName, outList) {
     let entries = [];
     try {
@@ -322,7 +348,7 @@
 
       const applyNow = async () => {
         setStatus(`Menerapkan ${preset.name}...`);
-        const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath }));
+        const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath, duration: mogrtDuration(preset.assetPath) }));
         const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
         setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang preset."}`);
       };
