@@ -210,13 +210,25 @@
     }
   };
 
-  function findFirstUnlockedVideoTrack(seq) {
-    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
-      var tr = seq.videoTracks[t];
-      if (!tr.isLocked()) return t;
+  function isFreeFrom(track, timeSec) {
+    if (!track || track.isLocked()) return false;
+    for (var i = 0; i < track.clips.numItems; i++) {
+      if (track.clips[i].end.seconds > timeSec) return false;
     }
-    return 0;
+    return true;
   }
+
+  // Track video yang kosong mulai dari playhead, agar klip lama tidak tertimpa
+  function findFreeVideoTrack(seq, timeSec, needAudio) {
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      if (!isFreeFrom(seq.videoTracks[t], timeSec)) continue;
+      if (needAudio && t < seq.audioTracks.numTracks && !isFreeFrom(seq.audioTracks[t], timeSec)) continue;
+      return t;
+    }
+    return -1;
+  }
+
+  var NO_TRACK = "Tidak ada track kosong setelah playhead. Tambahkan track video/audio baru.";
 
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
@@ -232,23 +244,14 @@
       var ticks = playerPos.ticks;
 
       if (lowerPath.indexOf(".mogrt") !== -1) {
-        var trackIdx = findFirstUnlockedVideoTrack(seq);
+        var trackIdx = findFreeVideoTrack(seq, timeSec, true);
+        if (trackIdx < 0) return toJson({ ok: false, error: NO_TRACK });
         var mgtItem = null;
-        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, 0); } catch (_) {}
-        if (!mgtItem) {
-          try { mgtItem = seq.importMGT(assetPath, String(ticks), trackIdx, 0); } catch (_) {}
-        }
-        if (!mgtItem) {
-          for (var i = 0; i < seq.videoTracks.numTracks; i++) {
-            if (i === trackIdx || seq.videoTracks[i].isLocked()) continue;
-            try { mgtItem = seq.importMGT(assetPath, ticks, i, 0); } catch (_) {}
-            if (mgtItem) { trackIdx = i; break; }
-          }
-        }
+        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, trackIdx); } catch (_) {}
         if (mgtItem) {
           return toJson({ ok: true, message: "MOGRT dipasang di V" + (trackIdx + 1) + " @ " + timeSec.toFixed(2) + "s." });
         }
-        return toJson({ ok: false, error: "importMGT gagal (cek apakah file MOGRT valid & ada video track tidak terkunci)." });
+        return toJson({ ok: false, error: "importMGT gagal (cek apakah file MOGRT valid)." });
       }
 
       var targetBin = findOrCreateBin("Nugrahave Presets");
@@ -261,11 +264,9 @@
         : null;
       if (!clipItem) return toJson({ ok: false, error: "Item hasil import tidak ditemukan di bin." });
 
-      var trackIdx2 = findFirstUnlockedVideoTrack(seq);
-      var targetTrack = seq.videoTracks[trackIdx2];
-      if (!targetTrack) return toJson({ ok: false, error: "Video track tidak tersedia." });
-
-      targetTrack.insertClip(clipItem, timeSec);
+      var trackIdx2 = findFreeVideoTrack(seq, timeSec, true);
+      if (trackIdx2 < 0) return toJson({ ok: false, error: NO_TRACK });
+      seq.videoTracks[trackIdx2].overwriteClip(clipItem, timeSec);
       return toJson({ ok: true, message: "Preset dipasang di V" + (trackIdx2 + 1) + " @ " + timeSec.toFixed(2) + "s." });
     } catch (e) {
       return toJson({ ok: false, error: e.toString() });

@@ -6,8 +6,11 @@
 
   const extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
   const builtInManifestPath = path.join(extRoot, "presets", "built-in", "manifest.json");
-  const userManifestPath = path.join(extRoot, "presets", "user", "manifest.json");
-  const userAssetsDir = path.join(extRoot, "presets", "user", "assets");
+  const legacyDir = path.join(extRoot, "presets", "user");
+  // Data pengguna di luar folder ekstensi: %APPDATA%\Nugrahave
+  const dataDir = path.join(csInterface.getSystemPath(SystemPath.USER_DATA), "Nugrahave");
+  const userManifestPath = path.join(dataDir, "manifest.json");
+  const userAssetsDir = path.join(dataDir, "assets");
 
   const tabPresetsEl = document.getElementById("tabPresets");
   const tabEffectsEl = document.getElementById("tabEffects");
@@ -30,7 +33,7 @@
   let openComponents = new Set(["Templates (MOGRT)"]);
   let openSubGroups = new Set();
 
-  const ALLOWED_EXT = new Set([".mogrt", ".prproj", ".prfpset", ".mp4", ".mov"]);
+  const ALLOWED_EXT = new Set([".mogrt", ".mp4", ".mov"]);
 
   function setStatus(msg) {
     statusBarEl.textContent = msg;
@@ -136,14 +139,15 @@
       execFile(
         "powershell",
         ["-NoProfile", "-STA", "-NonInteractive", "-Command", psCmd],
-        { windowsHide: true, timeout: 60000 },
+        { windowsHide: true },
         async (err, stdout) => {
           const pickedPath = (stdout || "").trim();
           if (pickedPath) {
             resolve({ ok: true, path: pickedPath, name: path.basename(pickedPath) });
             return;
           }
-          if (err && err.killed) {
+          if (!err) {
+            // Dialog berjalan normal dan hasilnya kosong = pengguna menekan Batal
             resolve({ ok: false, cancelled: true });
             return;
           }
@@ -182,16 +186,92 @@
     }
   }
 
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  }
+
+  // Semua path di manifest disimpan relatif terhadap dataDir, dengan pemisah "/"
+  const toRel = (full) => path.relative(dataDir, full).split(path.sep).join("/");
+  const toAbs = (rel) => (rel ? path.resolve(dataDir, rel) : "");
+
+  function sameFile(a, b) {
+    try {
+      return fs.statSync(a).size === fs.statSync(b).size && fs.readFileSync(a).equals(fs.readFileSync(b));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Salin tanpa menimpa file lain yang isinya berbeda
+  function copyUnique(src, destDir, fileName) {
+    fs.mkdirSync(destDir, { recursive: true });
+    const ext = path.extname(fileName);
+    const base = path.basename(fileName, ext);
+    let dest = path.join(destDir, fileName);
+    for (let n = 2; fs.existsSync(dest); n++) {
+      if (sameFile(src, dest)) return dest;
+      dest = path.join(destDir, `${base} (${n})${ext}`);
+    }
+    fs.copyFileSync(src, dest);
+    return dest;
+  }
+
+  function readUserData() {
+    if (!fs.existsSync(userManifestPath)) return { presets: [] };
+    // Manifest rusak: lempar error, jangan sampai tertimpa daftar kosong
+    const data = JSON.parse(fs.readFileSync(userManifestPath, "utf8"));
+    data.presets = data.presets || [];
+    return data;
+  }
+
+  // Pindahkan preset dari folder ekstensi (format lama, path absolut) ke dataDir
+  function migrateLegacy() {
+    const legacy = readJsonSafe(path.join(legacyDir, "manifest.json"), { presets: [] }).presets || [];
+    const data = readUserData();
+    const known = new Set(data.presets.map((p) => p.id));
+    let changed = false;
+
+    const locate = (stored) => {
+      if (!stored) return "";
+      const parts = String(stored).replace(/\\/g, "/").split("presets/user/");
+      const local = parts.length > 1 ? path.join(legacyDir, parts.pop()) : "";
+      if (local && fs.existsSync(local)) return local;
+      return fs.existsSync(stored) ? stored : "";
+    };
+
+    legacy.forEach((p) => {
+      if (known.has(p.id)) return;
+      const src = locate(p.assetPath);
+      if (!src || !ALLOWED_EXT.has(path.extname(src).toLowerCase())) return;
+      const folder = String(p.folder || p.category || "User");
+      const dest = copyUnique(src, path.join(userAssetsDir, safeName(folder)), path.basename(src));
+      data.presets.push({ ...p, assetPath: toRel(dest), previewPath: p.previewPath ? toRel(dest) : "" });
+      changed = true;
+    });
+
+    if (changed) writeJsonSafe(userManifestPath, data);
+  }
+
+  function safeName(name) {
+    const clean = String(name).replace(/[<>:"/\\|?*]/g, "_");
+    return /^\.*$/.test(clean) ? "_" : clean;
+  }
+
   function loadPresets() {
-    const builtIn = (readJsonSafe(builtInManifestPath, { presets: [] }).presets || []).map((p) => ({
-      ...p,
-      folder: p.folder || p.category || "Built-in"
-    }));
-    const user = (readJsonSafe(userManifestPath, { presets: [] }).presets || []).map((p) => ({
-      ...p,
-      folder: p.folder || p.category || "User"
-    }));
-    allPresets = [...builtIn, ...user];
+    try {
+      migrateLegacy();
+      const builtIn = readJsonSafe(builtInManifestPath, { presets: [] }).presets || [];
+      const user = readUserData().presets.map((p) => ({
+        ...p,
+        assetPath: toAbs(p.assetPath),
+        previewPath: toAbs(p.previewPath)
+      }));
+      allPresets = [...builtIn, ...user]
+        .filter((p) => p.assetPath && ALLOWED_EXT.has(path.extname(p.assetPath).toLowerCase()))
+        .map((p) => ({ ...p, folder: p.folder || p.category || "User" }));
+    } catch (e) {
+      setStatus(`Gagal memuat preset: ${e.message}`);
+    }
     renderSidebarAndGrid();
   }
 
@@ -208,7 +288,7 @@
     const addNavBtn = (id, label, count, icon) => {
       const btn = document.createElement("button");
       btn.className = "nav-item" + (selectedFolder === id ? " active" : "");
-      btn.innerHTML = `<span class="nav-name">${icon} ${label}</span><span class="nav-count">${count}</span>`;
+      btn.innerHTML = `<span class="nav-name">${icon} ${esc(label)}</span><span class="nav-count">${count}</span>`;
       btn.addEventListener("click", () => {
         selectedFolder = id;
         renderSidebarAndGrid();
@@ -268,7 +348,7 @@
           previewBox.appendChild(img);
         }
       } else {
-        previewBox.innerHTML = `<span class="preview-badge">${(preset.type || "MOGRT").toUpperCase()}</span>`;
+        previewBox.innerHTML = `<span class="preview-badge">${esc((preset.type || "MOGRT").toUpperCase())}</span>`;
       }
 
       const overlay = document.createElement("div");
@@ -284,7 +364,7 @@
 
       const footer = document.createElement("div");
       footer.className = "card-footer";
-      footer.innerHTML = `<span class="card-title">${preset.name}</span>`;
+      footer.innerHTML = `<span class="card-title">${esc(preset.name)}</span>`;
 
       card.appendChild(previewBox);
       card.appendChild(footer);
@@ -304,42 +384,48 @@
     const found = [];
     walkDirRecursive(picked.path, picked.name || path.basename(picked.path), found);
     if (!found.length) {
-      setStatus("Tidak ada file .mogrt/.prproj/.prfpset/.mp4/.mov di folder tersebut.");
+      setStatus("Tidak ada file .mogrt/.mp4/.mov di folder tersebut.");
       return;
     }
 
-    const userData = readJsonSafe(userManifestPath, { presets: [] });
-    let added = 0;
+    try {
+      const userData = readUserData();
+      let added = 0;
+      let skipped = 0;
 
-    found.forEach((item) => {
-      const safeFolder = item.folderName.replace(/[<>:"/\\|?*]/g, "_");
-      const destDir = path.join(userAssetsDir, safeFolder);
-      fs.mkdirSync(destDir, { recursive: true });
-      const destPath = path.join(destDir, item.fileName);
-      if (item.fullPath !== destPath) {
-        fs.copyFileSync(item.fullPath, destPath);
-      }
+      found.forEach((item) => {
+        const type = item.ext.replace(".", "");
+        const baseName = path.basename(item.fileName, path.extname(item.fileName));
+        const duplicate = userData.presets.some((p) =>
+          p.name === baseName && p.folder === item.folderName && p.type === type &&
+          sameFile(item.fullPath, toAbs(p.assetPath)));
+        if (duplicate) {
+          skipped++;
+          return;
+        }
 
-      const baseName = path.basename(item.fileName, item.ext);
-      const thumb = (item.ext === ".mp4" || item.ext === ".mov") ? destPath : "";
-
-      userData.presets.push({
-        id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: baseName,
-        folder: item.folderName,
-        category: item.folderName,
-        type: item.ext.replace(".", ""),
-        assetPath: destPath,
-        previewPath: thumb,
-        source: "user"
+        const destDir = path.join(userAssetsDir, safeName(item.folderName));
+        const rel = toRel(copyUnique(item.fullPath, destDir, item.fileName));
+        userData.presets.push({
+          id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: baseName,
+          folder: item.folderName,
+          category: item.folderName,
+          type,
+          assetPath: rel,
+          previewPath: type === "mogrt" ? "" : rel,
+          source: "user"
+        });
+        added++;
       });
-      added++;
-    });
 
-    writeJsonSafe(userManifestPath, userData);
-    selectedFolder = picked.name || "ALL";
-    setStatus(`${added} preset diimpor dari "${picked.name}".`);
-    loadPresets();
+      writeJsonSafe(userManifestPath, userData);
+      selectedFolder = "ALL";
+      loadPresets();
+      setStatus(`${added} preset diimpor, ${skipped} duplikat dilewati.`);
+    } catch (e) {
+      setStatus(`Gagal impor: ${e.message}`);
+    }
   });
 
   function rgbToHex(r, g, b) {
@@ -580,7 +666,7 @@
 
       const summary = document.createElement("button");
       summary.className = "comp-summary";
-      summary.innerHTML = `<span><span class="comp-chevron">${isOpen ? "▾" : "▸"}</span>${comp.displayName}</span><span class="muted">${visibleProps.length}</span>`;
+      summary.innerHTML = `<span><span class="comp-chevron">${isOpen ? "▾" : "▸"}</span>${esc(comp.displayName)}</span><span class="muted">${visibleProps.length}</span>`;
       summary.addEventListener("click", () => {
         const nextOpen = !card.classList.contains("open");
         if (nextOpen) openComponents.add(comp.displayName);
@@ -608,7 +694,7 @@
 
           const headerBtn = document.createElement("button");
           headerBtn.className = "mogrt-subgroup-header";
-          headerBtn.innerHTML = `<span><span class="comp-chevron">${sgOpen ? "▾" : "▸"}</span>${groupName}</span><span class="muted">${items.length}</span>`;
+          headerBtn.innerHTML = `<span><span class="comp-chevron">${sgOpen ? "▾" : "▸"}</span>${esc(groupName)}</span><span class="muted">${items.length}</span>`;
           headerBtn.addEventListener("click", () => {
             const next = !sg.classList.contains("open");
             if (next) openSubGroups.add(sgKey);
