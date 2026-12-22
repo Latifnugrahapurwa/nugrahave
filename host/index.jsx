@@ -36,31 +36,64 @@
     return /^[0-9a-fA-F\-;]{30,}$/.test(s);
   }
 
+  function extractJsonFieldArray(raw, key) {
+    var re = new RegExp('"' + key + '"\\s*:\\s*\\[([^\\]]*)\\]');
+    var m = raw.match(re);
+    if (!m) return null;
+    try {
+      return JSON.parse("[" + m[1] + "]");
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isMogrtJsonString(val) {
+    if (typeof val !== "string") return false;
+    var s = trimStr(val);
+    return s.charAt(0) === "{" && (s.indexOf("textEditValue") !== -1 || s.indexOf("fontEditValue") !== -1);
+  }
+
   function parseMogrtTextJson(val) {
     var out = {
       text: "",
       font: "",
       fontStyle: "",
       fontSize: null,
+      bold: false,
+      italic: false,
+      allCaps: false,
+      smallCaps: false,
       rawJson: val
     };
     if (typeof val !== "string") return out;
     var s = trimStr(val);
-    if (s.charAt(0) !== "{") {
+    if (!isMogrtJsonString(s)) {
       out.text = s;
       return out;
     }
+    var parsed = null;
     try {
-      var parsed = JSON.parse(s);
-      if (parsed) {
-        if (parsed.textEditValue && parsed.textEditValue.length) out.text = parsed.textEditValue.join("\n");
-        if (parsed.fontEditValue && parsed.fontEditValue.length) out.font = String(parsed.fontEditValue[0]);
-        if (parsed.fontStyleEditValue && parsed.fontStyleEditValue.length) out.fontStyle = String(parsed.fontStyleEditValue[0]);
-        if (parsed.fontSizeEditValue && parsed.fontSizeEditValue.length) out.fontSize = Number(parsed.fontSizeEditValue[0]);
-      }
+      parsed = JSON.parse(s);
     } catch (_) {
-      out.text = s;
+      parsed = null;
     }
+    var txtArr = (parsed && parsed.textEditValue) || extractJsonFieldArray(s, "textEditValue");
+    var fontArr = (parsed && parsed.fontEditValue) || extractJsonFieldArray(s, "fontEditValue");
+    var styleArr = (parsed && parsed.fontStyleEditValue) || extractJsonFieldArray(s, "fontStyleEditValue");
+    var sizeArr = (parsed && parsed.fontSizeEditValue) || extractJsonFieldArray(s, "fontSizeEditValue");
+    var boldArr = (parsed && parsed.fontFSBoldValue) || extractJsonFieldArray(s, "fontFSBoldValue");
+    var italicArr = (parsed && parsed.fontFSItalicValue) || extractJsonFieldArray(s, "fontFSItalicValue");
+    var allCapsArr = (parsed && parsed.fontFSAllCapsValue) || extractJsonFieldArray(s, "fontFSAllCapsValue");
+    var smallCapsArr = (parsed && parsed.fontFSSmallCapsValue) || extractJsonFieldArray(s, "fontFSSmallCapsValue");
+
+    if (txtArr && txtArr.length) out.text = txtArr.join("\n");
+    if (fontArr && fontArr.length) out.font = String(fontArr[0]);
+    if (styleArr && styleArr.length) out.fontStyle = String(styleArr[0]);
+    if (sizeArr && sizeArr.length) out.fontSize = Number(sizeArr[0]);
+    if (boldArr && boldArr.length) out.bold = Boolean(boldArr[0]);
+    if (italicArr && italicArr.length) out.italic = Boolean(italicArr[0]);
+    if (allCapsArr && allCapsArr.length) out.allCaps = Boolean(allCapsArr[0]);
+    if (smallCapsArr && smallCapsArr.length) out.smallCaps = Boolean(smallCapsArr[0]);
     return out;
   }
 
@@ -98,18 +131,22 @@
       return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName };
     }
 
-    // Deteksi Source Text / JSON teks MOGRT
-    if (rawName === "Source Text" || (typeof rawVal === "string" && trimStr(rawVal).indexOf('"textEditValue"') !== -1)) {
+    // Deteksi Source Text / JSON teks MOGRT (meski displayName bukan "Source Text")
+    if (rawName === "Source Text" || isMogrtJsonString(rawVal)) {
       var meta = parseMogrtTextJson(rawVal);
       return {
         index: index,
-        displayName: displayName === "Source Text" ? "Your Text Here" : displayName,
+        displayName: "Source Text",
         rawName: rawName,
         kind: "mogrt_text",
         value: meta.text,
         font: meta.font,
         fontStyle: meta.fontStyle,
         fontSize: meta.fontSize,
+        bold: meta.bold,
+        italic: meta.italic,
+        allCaps: meta.allCaps,
+        smallCaps: meta.smallCaps,
         rawJson: rawVal
       };
     }
@@ -339,10 +376,14 @@
           if (typeof currentRaw === "string" && trimStr(currentRaw).charAt(0) === "{") {
             var parsed = JSON.parse(currentRaw);
             if (parsed) {
-              if (data.field === "fontSize" && parsed.fontSizeEditValue) parsed.fontSizeEditValue = [Number(val) || 50];
-              else if (data.field === "font" && parsed.fontEditValue) parsed.fontEditValue = [String(val)];
-              else if (data.field === "fontStyle" && parsed.fontStyleEditValue) parsed.fontStyleEditValue = [String(val)];
-              else if (parsed.textEditValue) parsed.textEditValue = String(val).split("\n");
+              if (data.field === "fontSize") parsed.fontSizeEditValue = [Number(val) || 50];
+              else if (data.field === "font") parsed.fontEditValue = [String(val)];
+              else if (data.field === "fontStyle") parsed.fontStyleEditValue = [String(val)];
+              else if (data.field === "bold") parsed.fontFSBoldValue = [Boolean(val)];
+              else if (data.field === "italic") parsed.fontFSItalicValue = [Boolean(val)];
+              else if (data.field === "allCaps") parsed.fontFSAllCapsValue = [Boolean(val)];
+              else if (data.field === "smallCaps") parsed.fontFSSmallCapsValue = [Boolean(val)];
+              else parsed.textEditValue = String(val).split("\n");
               prop.setValue(JSON.stringify(parsed), true);
               return toJson({ ok: true });
             }

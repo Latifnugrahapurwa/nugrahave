@@ -396,33 +396,54 @@
       ta.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text"));
       card.appendChild(ta);
 
-      if (prop.font || prop.fontStyle || prop.fontSize !== null) {
-        const fontRow = document.createElement("div");
-        fontRow.className = "mogrt-font-row";
-        const fontInp = document.createElement("input");
-        fontInp.type = "text";
-        fontInp.value = prop.font || "";
-        fontInp.placeholder = "Font Family";
-        fontInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", fontInp.value, "font"));
+      const metaBar = document.createElement("div");
+      metaBar.className = "mogrt-meta-bar";
 
-        const styleInp = document.createElement("input");
-        styleInp.type = "text";
-        styleInp.value = prop.fontStyle || "";
-        styleInp.placeholder = "Style";
-        styleInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", styleInp.value, "fontStyle"));
+      const fontInp = document.createElement("input");
+      fontInp.type = "text";
+      fontInp.className = "mogrt-font-input";
+      fontInp.value = prop.font || "";
+      fontInp.placeholder = "Font Family";
+      fontInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", fontInp.value, "font"));
 
-        const sizeInp = document.createElement("input");
-        sizeInp.type = "number";
-        sizeInp.step = "1";
-        sizeInp.value = prop.fontSize !== null ? String(round2(prop.fontSize)) : "";
-        sizeInp.placeholder = "Size";
-        sizeInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
+      const sizeWrap = document.createElement("div");
+      sizeWrap.className = "mogrt-size-wrap";
+      const sizeInp = document.createElement("input");
+      sizeInp.type = "number";
+      sizeInp.step = "1";
+      sizeInp.value = prop.fontSize !== null && !Number.isNaN(prop.fontSize) ? String(round2(prop.fontSize)) : "";
+      sizeInp.placeholder = "Size";
+      sizeInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
+      const pxTag = document.createElement("span");
+      pxTag.className = "hex-tag";
+      pxTag.textContent = "px";
+      sizeWrap.appendChild(sizeInp);
+      sizeWrap.appendChild(pxTag);
 
-        fontRow.appendChild(fontInp);
-        fontRow.appendChild(styleInp);
-        fontRow.appendChild(sizeInp);
-        card.appendChild(fontRow);
-      }
+      const styleToggles = document.createElement("div");
+      styleToggles.className = "mogrt-style-toggles";
+      const makeToggle = (text, title, activeInit, fieldName) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "style-toggle-btn" + (activeInit ? " active" : "");
+        btn.textContent = text;
+        btn.title = title;
+        btn.addEventListener("click", () => {
+          const next = !btn.classList.contains("active");
+          btn.classList.toggle("active", next);
+          pushPropertyValue(compIndex, prop.index, "mogrt_text", next, fieldName);
+        });
+        return btn;
+      };
+      styleToggles.appendChild(makeToggle("B", "Bold", Boolean(prop.bold), "bold"));
+      styleToggles.appendChild(makeToggle("I", "Italic", Boolean(prop.italic), "italic"));
+      styleToggles.appendChild(makeToggle("TT", "All Caps", Boolean(prop.allCaps), "allCaps"));
+      styleToggles.appendChild(makeToggle("Tt", "Small Caps", Boolean(prop.smallCaps), "smallCaps"));
+
+      metaBar.appendChild(fontInp);
+      metaBar.appendChild(sizeWrap);
+      metaBar.appendChild(styleToggles);
+      card.appendChild(metaBar);
 
       resetBtn.addEventListener("click", () => {
         ta.value = String(initialValue || "");
