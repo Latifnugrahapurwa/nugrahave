@@ -43,7 +43,29 @@ function buildPropertyRow(compIndex, prop) {
 
   const initialValue = JSON.parse(JSON.stringify(prop.value));
 
-  if (prop.kind === "mogrt_text") {
+  if (prop.kind === "media") {
+    const zone = document.createElement("div");
+    zone.className = "media-drop";
+    zone.textContent = "Klik atau jatuhkan file untuk diimpor, lalu seret dari Project ke slot di Properties";
+    const send = async (file) => {
+      const payload = escapeJsString(JSON.stringify({ path: file }));
+      const res = await evalHost(`nugrahaveImportMedia('${payload}')`);
+      if (res && res.cancelled) return;
+      setStatus(res && res.ok
+        ? `${res.name} ada di bin Nugrahave Media. Seret ke slot ${prop.displayName} di Properties.`
+        : `Error: ${(res && res.error) || "Impor gagal."}`);
+    };
+    zone.addEventListener("click", () => send(""));
+    zone.addEventListener("dragover", (e) => e.preventDefault());
+    zone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (file && file.path) send(file.path);
+      else setStatus("Hanya file dari File Explorer yang bisa dijatuhkan di sini.");
+    });
+    control.appendChild(zone);
+    resetBtn.style.visibility = "hidden";
+  } else if (prop.kind === "mogrt_text") {
     const card = document.createElement("div");
     card.className = "mogrt-text-card";
     const ta = document.createElement("textarea");

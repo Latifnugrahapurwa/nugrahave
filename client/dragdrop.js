@@ -1,7 +1,7 @@
 // Seret-lepas bawaan Premiere menimpa klip di titik lepas, jadi harus diaktifkan sendiri
 const dragToggleEl = document.getElementById("dragToggle");
 try {
-  dragToggleEl.checked = localStorage.getItem("dragEnabled") === "1";
+  dragToggleEl.checked = localStorage.getItem("dragEnabled") !== "0";
 } catch (_) {}
 dragToggleEl.addEventListener("change", () => {
   try {

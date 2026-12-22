@@ -1,10 +1,11 @@
-# Nugrahave
+# Nugrahave v13
 
 Panel CEP untuk Premiere Pro 22.0 ke atas.
 
 ## Fitur
-- Browse: impor folder preset (`.mogrt`, `.mp4`, `.mov`), cari, pratinjau, klik dua kali atau + Add untuk memasang di playhead. Seret ke Timeline bersifat eksperimental (centang "Seret"): Premiere dapat menimpa klip di titik lepas.
+- Browse: impor folder preset (`.mogrt`, `.mp4`, `.mov`), cari, pratinjau, klik dua kali atau + Add untuk memasang di playhead. Seret ke Timeline aktif secara default (centang "Seret") dan bersifat eksperimental: Premiere dapat menimpa klip di titik lepas.
 - Edit: ubah teks, warna, dan parameter klip yang dipilih.
+- Media Replacement: panel hanya mengimpor file; mengisi slot tetap lewat Properties karena ExtendScript tidak mendukungnya.
 
 ## Instalasi pengembangan
 - Windows: jalankan `Install-Nugrahave.bat`.

@@ -122,3 +122,9 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 .drag-tag { position: fixed; top: 0; left: 0; z-index: -1; padding: 2px 8px; font-size: 11px; color: #fff; background: #1c5fa8; border-radius: 3px; white-space: nowrap; }
 
 .drag-option { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+
+.sidebar, .preview-pane { user-select: none; -webkit-user-select: none; }
+.search-wrap input { user-select: text; -webkit-user-select: text; }
+.preview-box img, .preview-box video { pointer-events: none; -webkit-user-drag: none; }
+.media-drop { flex: 1; border: 1px dashed #666; border-radius: 4px; padding: 6px; font-size: 11px; text-align: center; cursor: pointer; }
+.media-drop:hover { border-color: #1c84f5; }

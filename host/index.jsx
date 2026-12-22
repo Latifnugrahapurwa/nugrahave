@@ -127,6 +127,11 @@
       return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName };
     }
 
+    // Satu GUID tanpa ";" diperkirakan slot Media Replacement; namanya tetap jadi judul grup
+    if (typeof rawVal === "string" && /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(trimStr(rawVal))) {
+      return { index: index, displayName: displayName, rawName: rawName, kind: "media", value: "" };
+    }
+
     // Jika nilainya GUID, Premiere juga sering menggunakannya sebagai penanda group/section
     if (looksLikeGuid(rawVal)) {
       return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName };
@@ -402,6 +407,25 @@
     }
   };
 
+  // Impor media ke bin lalu pilih, agar tinggal diseret ke slot di panel Properties
+  $.global.nugrahaveImportMedia = function (payloadJson) {
+    try {
+      var path = JSON.parse(payloadJson).path;
+      if (!path) {
+        var picked = File.openDialog("Pilih gambar atau video");
+        if (!picked) return toJson({ ok: false, cancelled: true });
+        path = picked.fsName;
+      }
+      var bin = findOrCreateBin("Nugrahave Media");
+      if (!app.project.importFiles([path], true, bin, false)) return toJson({ ok: false, error: "Impor gagal." });
+      var item = bin.children[bin.children.numItems - 1];
+      try { item.select(); } catch (_) {}
+      return toJson({ ok: true, name: item.name });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
       var payload = JSON.parse(payloadJson);
@@ -502,6 +526,7 @@
                 currentGroup = norm.displayName;
                 continue;
               }
+              if (norm.kind === "media") currentGroup = norm.displayName;
               norm.groupName = currentGroup;
               props.push(norm);
             }

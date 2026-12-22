@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.nugrahave.premiere.panel" ExtensionBundleVersion="1.0.0" ExtensionBundleName="Nugrahave">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.nugrahave.premiere.panel" ExtensionBundleVersion="13.0.0" ExtensionBundleName="Nugrahave">
   <ExtensionList>
-    <Extension Id="com.nugrahave.premiere.panel.extension" Version="1.0.0"/>
+    <Extension Id="com.nugrahave.premiere.panel.extension" Version="13.0.0"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

@@ -1,7 +1,7 @@
 ; Script Inno Setup untuk Nugrahave-Setup.exe
 [Setup]
 AppName=Nugrahave Premiere Extension
-AppVersion=1.0.0
+AppVersion=13.0.0
 DefaultDirName={userappdata}\Adobe\CEP\extensions\Nugrahave
 DisableProgramGroupPage=yes
 OutputBaseFilename=Nugrahave-Setup
