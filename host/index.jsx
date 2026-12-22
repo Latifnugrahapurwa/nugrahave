@@ -261,8 +261,10 @@
     for (var a = 0; a < seq.audioTracks.numTracks; a++) {
       if (isFree(seq.audioTracks[a], from, to)) return a;
     }
-    return 0;
+    return -1;
   }
+
+  var NO_AUDIO = "Tidak ada track audio kosong pada posisi ini. Tambahkan 1 track audio.";
 
   var NO_TRACK = "Tidak ada track video kosong di atas klip pada posisi playhead. Tambahkan 1 track video.";
 
@@ -278,7 +280,9 @@
       var dur = Number(payload.duration) || 4;
       var track = findVideoTrack(seq, from, from + dur, false);
       if (track < 0) return toJson({ ok: false, error: NO_TRACK });
-      clip = seq.importMGT(payload.assetPath, pos.ticks, track, findAudioTrack(seq, from, from + dur));
+      var audio = findAudioTrack(seq, from, from + dur);
+      if (audio < 0) return toJson({ ok: false, error: NO_AUDIO });
+      clip = seq.importMGT(payload.assetPath, pos.ticks, track, audio);
       if (!clip) return toJson({ ok: false, error: "importMGT gagal." });
 
       for (var i = 0; i < seq.videoTracks.numTracks; i++) {
@@ -380,7 +384,9 @@
       var to = from + (Number(payload.duration) || 10);
       if (!isFree(seq.videoTracks[track], from, to)) track = findVideoTrack(seq, from, to, false);
       if (track < 0) return toJson({ ok: false, error: NO_TRACK });
-      var clip = seq.importMGT(payload.assetPath, ticks, track, findAudioTrack(seq, from, to));
+      var audio = findAudioTrack(seq, from, to);
+      if (audio < 0) return toJson({ ok: false, error: NO_AUDIO });
+      var clip = seq.importMGT(payload.assetPath, ticks, track, audio);
       if (!clip) return toJson({ ok: false, error: "importMGT gagal untuk file ini." });
 
       var actual = track, placed = listVideoClips(seq);
@@ -413,8 +419,10 @@
         var endSec = timeSec + (Number(payload.duration) || 10);
         var trackIdx = findVideoTrack(seq, timeSec, endSec, false);
         if (trackIdx < 0) return toJson({ ok: false, error: NO_TRACK });
+        var audioIdx = findAudioTrack(seq, timeSec, endSec);
+        if (audioIdx < 0) return toJson({ ok: false, error: NO_AUDIO });
         var mgtItem = null;
-        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, findAudioTrack(seq, timeSec, endSec)); } catch (_) {}
+        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, audioIdx); } catch (_) {}
         if (mgtItem) {
           return toJson({ ok: true, message: "MOGRT dipasang di V" + (trackIdx + 1) + " @ " + timeSec.toFixed(2) + "s." });
         }

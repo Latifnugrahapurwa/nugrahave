@@ -3,7 +3,7 @@
 Panel CEP untuk Premiere Pro 22.0 ke atas.
 
 ## Fitur
-- Browse: impor folder preset (`.mogrt`, `.mp4`, `.mov`), cari, pratinjau, seret ke Timeline, klik dua kali untuk memasang di playhead.
+- Browse: impor folder preset (`.mogrt`, `.mp4`, `.mov`), cari, pratinjau, klik dua kali atau + Add untuk memasang di playhead. Seret ke Timeline bersifat eksperimental (centang "Seret"): Premiere dapat menimpa klip di titik lepas.
 - Edit: ubah teks, warna, dan parameter klip yang dipilih.
 
 ## Instalasi pengembangan

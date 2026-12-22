@@ -1,3 +1,18 @@
+// Seret-lepas bawaan Premiere menimpa klip di titik lepas, jadi harus diaktifkan sendiri
+const dragToggleEl = document.getElementById("dragToggle");
+try {
+  dragToggleEl.checked = localStorage.getItem("dragEnabled") === "1";
+} catch (_) {}
+dragToggleEl.addEventListener("change", () => {
+  try {
+    localStorage.setItem("dragEnabled", dragToggleEl.checked ? "1" : "0");
+  } catch (_) {}
+  renderSidebarAndGrid();
+  setStatus(dragToggleEl.checked
+    ? "Seret aktif. Lepas hanya di area Timeline yang kosong."
+    : "Seret nonaktif. Klik dua kali atau + Add untuk memasang di playhead.");
+});
+
 // Gambar penanda bernama unik; Premiere menjatuhkannya tepat di posisi kursor
 function createMarker(preset) {
   const marker = `__nugrahave_drop_${Date.now()}`;
@@ -12,7 +27,6 @@ function createMarker(preset) {
   ctx.font = "bold 32px sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(preset.name, 320, 190);
-  fs.rmSync(path.dirname(file), { recursive: true, force: true });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
   return { marker, file };
@@ -26,13 +40,13 @@ async function replaceMarker(preset, marker) {
   }));
   let res = null;
   // Premiere butuh sesaat untuk menaruh penanda di timeline
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 20; i++) {
     await new Promise((r) => setTimeout(r, 250));
     res = await evalHost(`nugrahaveReplaceMarker('${payload}')`);
     if (!res || !res.notFound) break;
   }
   if (res && res.notFound) {
-    return setStatus("Seret dibatalkan.");
+    return setStatus("Penanda tidak ditemukan di Timeline. Jika ada klip __nugrahave_drop, tekan Ctrl+Z.");
   }
   setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang."}`);
 }
@@ -40,7 +54,7 @@ async function replaceMarker(preset, marker) {
 function makeDraggable(el, preset) {
   const isMogrt = preset.type === "mogrt";
   let marker = "";
-  el.draggable = true;
+  el.draggable = dragToggleEl.checked;
   el.addEventListener("dragstart", (e) => {
     if (busy || !fs.existsSync(preset.assetPath)) {
       e.preventDefault();
@@ -49,7 +63,13 @@ function makeDraggable(el, preset) {
     closeMenu();
     let file = preset.assetPath;
     if (isMogrt) {
-      ({ marker, file } = createMarker(preset));
+      try {
+        ({ marker, file } = createMarker(preset));
+      } catch (err) {
+        e.preventDefault();
+        setStatus(`Gagal menyiapkan seret: ${err.message}`);
+        return;
+      }
       csInterface.evalScript("nugrahaveSnapshot()", () => {});
     }
     // Label kecil di samping kursor, agar track tujuan tidak tertutup kartu

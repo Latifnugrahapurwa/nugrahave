@@ -21,7 +21,7 @@ function renderSidebarAndGrid() {
   filtered.forEach((preset) => {
     const card = document.createElement("div");
     card.className = "card";
-    card.title = `${preset.name} (Seret ke Timeline atau klik dua kali; klik dua kali memakai posisi playhead)`;
+    card.title = `${preset.name} (Klik dua kali untuk memasang di playhead)`;
 
     const applyNow = () => applyPreset(preset);
     cardById.set(preset.id, card);
