@@ -680,6 +680,7 @@
             card.scrollIntoView({ block: "nearest" });
           });
           file.addEventListener("dblclick", () => applyPreset(p));
+          makeDraggable(file, p);
         });
       });
     };
@@ -699,6 +700,26 @@
     more.addEventListener("click", open);
     btn.addEventListener("contextmenu", open);
     btn.appendChild(more);
+  }
+
+  // Drag & drop bawaan CEP: Premiere menerima path file yang dijatuhkan ke Timeline/Project
+  function makeDraggable(el, preset) {
+    el.draggable = true;
+    el.addEventListener("dragstart", (e) => {
+      if (busy || !fs.existsSync(preset.assetPath)) {
+        e.preventDefault();
+        return;
+      }
+      closeMenu();
+      e.dataTransfer.setData("com.adobe.cep.dnd.file.0", preset.assetPath);
+      e.dataTransfer.effectAllowed = "copy";
+      setStatus(`Lepas ${preset.name} di Timeline...`);
+    });
+    el.addEventListener("dragend", (e) => {
+      setStatus(e.dataTransfer.dropEffect === "none"
+        ? "Tidak dijatuhkan. Jika Premiere menolak, klik dua kali untuk pasang di playhead."
+        : `${preset.name} dijatuhkan ke Premiere.`);
+    });
   }
 
   async function applyPreset(preset) {
@@ -733,10 +754,11 @@
     filtered.forEach((preset) => {
       const card = document.createElement("div");
       card.className = "card";
-      card.title = `${preset.name} (Klik + Add atau klik dua kali untuk pasang ke playhead)`;
+      card.title = `${preset.name} (Seret ke Timeline, atau klik dua kali untuk pasang di playhead)`;
 
       const applyNow = () => applyPreset(preset);
       cardById.set(preset.id, card);
+      makeDraggable(card, preset);
 
       card.addEventListener("dblclick", applyNow);
 

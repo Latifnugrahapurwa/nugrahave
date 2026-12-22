@@ -117,3 +117,4 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 .card.selected { border-color: #2d8ceb; box-shadow: 0 0 0 1px #2d8ceb; }
 .preview-sprite { position: absolute; inset: 0; background-size: 600% 400%; }
 .preview-progress { position: absolute; left: 0; bottom: 0; height: 4px; background: #9a9a9a; z-index: 2; }
+.card img, .card video { -webkit-user-drag: none; pointer-events: none; }
