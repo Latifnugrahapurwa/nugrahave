@@ -14,23 +14,19 @@
     </div>
     <div class="topbar-actions">
       <span id="liveBadge" class="badge">Auto-Sync</span>
-      <button id="importBtn" class="btn btn-primary">+ Import</button>
-      <input id="fileInput" type="file" multiple accept=".mogrt,.prproj,.prfpset,.mp4,.mov" hidden />
+      <button id="importBtn" class="btn btn-primary">+ Import Folder</button>
+      <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
     </div>
   </header>
 
   <section id="panelPresets" class="panel active">
     <div class="controls">
-      <input id="searchInput" type="search" placeholder="Cari preset..." />
+      <input id="searchInput" type="search" placeholder="Cari preset atau folder..." />
       <select id="categoryFilter">
-        <option value="ALL">Semua Kategori</option>
-        <option value="Titles">Titles</option>
-        <option value="Transitions">Transitions</option>
-        <option value="Effects">Effects</option>
-        <option value="User">User</option>
+        <option value="ALL">Semua Folder</option>
       </select>
     </div>
-    <div id="presetList" class="preset-grid"></div>
+    <div id="presetList" class="folder-list"></div>
   </section>
 
   <section id="panelEffects" class="panel">

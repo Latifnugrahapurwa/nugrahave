@@ -23,6 +23,13 @@
     return root.createBin(binName);
   }
 
+  function looksLikeGroupHeaderValue(val) {
+    if (typeof val !== "string") return false;
+    var s = trimStr(val);
+    if (/^[0-9a-fA-F\-;]{32,}$/.test(s)) return true;
+    return false;
+  }
+
   function looksLikeRawIdOrJson(val) {
     if (typeof val !== "string") return false;
     var s = trimStr(val);
@@ -32,17 +39,36 @@
     return false;
   }
 
-  function extractTextFromMogrtJson(val) {
-    if (typeof val !== "string") return val;
+  function parseMogrtTextJson(val) {
+    var out = {
+      text: "",
+      font: "",
+      fontSize: null,
+      rawJson: val
+    };
+    if (typeof val !== "string") return out;
     var s = trimStr(val);
-    if (s.charAt(0) !== "{") return val;
+    if (s.charAt(0) !== "{") {
+      out.text = s;
+      return out;
+    }
     try {
       var parsed = JSON.parse(s);
-      if (parsed && parsed.textEditValue && parsed.textEditValue.length) {
-        return parsed.textEditValue.join(" ");
+      if (parsed) {
+        if (parsed.textEditValue && parsed.textEditValue.length) {
+          out.text = parsed.textEditValue.join(" ");
+        }
+        if (parsed.fontEditValue && parsed.fontEditValue.length) {
+          out.font = String(parsed.fontEditValue[0]);
+        }
+        if (parsed.fontSizeEditValue && parsed.fontSizeEditValue.length) {
+          out.fontSize = Number(parsed.fontSizeEditValue[0]);
+        }
       }
-    } catch (_) {}
-    return val;
+    } catch (_) {
+      out.text = s;
+    }
+    return out;
   }
 
   function intColorToRgb(n) {
@@ -68,18 +94,34 @@
     if (rawVal === null || rawVal === undefined) return null;
 
     var lowerName = name.toLowerCase();
-    var isRaw = looksLikeRawIdOrJson(rawVal) || lowerName === "*help";
 
+    // Deteksi header grup bawaan MOGRT (misal: Global Controls, Color Controls, Text, Media)
+    if (looksLikeGroupHeaderValue(rawVal)) {
+      return {
+        index: index,
+        displayName: name,
+        kind: "group_header",
+        value: name,
+        isAdvanced: false
+      };
+    }
+
+    // Deteksi MOGRT Source Text (Opsi A: pisahkan Text, Font, Font Size)
     if (name === "Source Text" && typeof rawVal === "string" && trimStr(rawVal).charAt(0) === "{") {
+      var meta = parseMogrtTextJson(rawVal);
       return {
         index: index,
         displayName: name,
         kind: "mogrt_text",
-        value: extractTextFromMogrtJson(rawVal),
+        value: meta.text,
+        font: meta.font,
+        fontSize: meta.fontSize,
         rawJson: rawVal,
         isAdvanced: false
       };
     }
+
+    var isRaw = looksLikeRawIdOrJson(rawVal) || lowerName === "*help";
 
     if (lowerName.indexOf("color") !== -1 && typeof rawVal === "number") {
       var rgb = intColorToRgb(rawVal);
@@ -158,14 +200,49 @@
       if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
       if (!payload.assetPath) return toJson({ ok: false, error: "Preset belum memiliki file aset." });
 
+      var assetPath = String(payload.assetPath);
+      var lowerPath = assetPath.toLowerCase();
+      var playerPos = seq.getPlayerPosition();
+      var timeSec = playerPos.seconds;
+
+      // Khusus .mogrt gunakan importMGT agar langsung terpasang di timeline
+      if (lowerPath.indexOf(".mogrt") !== -1) {
+        var mgtItem = seq.importMGT(assetPath, playerPos.ticks, 0, 0);
+        if (!mgtItem) {
+          // Fallback ke track kosong paling atas jika track 0 penuh
+          var targetIdx = Math.max(0, seq.videoTracks.numTracks - 1);
+          mgtItem = seq.importMGT(assetPath, playerPos.ticks, targetIdx, 0);
+        }
+        if (mgtItem) {
+          return toJson({ ok: true, message: "MOGRT dipasang di " + timeSec.toFixed(2) + "s." });
+        }
+        return toJson({ ok: false, error: "Gagal memasang file MOGRT ke timeline." });
+      }
+
+      // Selain MOGRT (.mp4, .mov, .prproj, dll.)
       var targetBin = findOrCreateBin("Nugrahave Presets");
-      var imported = app.project.importFiles([payload.assetPath], true, targetBin, false);
-      if (!imported) return toJson({ ok: false, error: "Gagal mengimpor file aset." });
+      var beforeCount = targetBin.children.numItems;
+      var imported = app.project.importFiles([assetPath], true, targetBin, false);
+      if (!imported) return toJson({ ok: false, error: "Gagal mengimpor file aset ke project." });
 
-      var clipItem = targetBin.children[targetBin.children.numItems - 1];
-      if (!clipItem) return toJson({ ok: false, error: "Item hasil import tidak ditemukan." });
+      var clipItem = null;
+      if (targetBin.children.numItems > beforeCount) {
+        clipItem = targetBin.children[targetBin.children.numItems - 1];
+      } else {
+        // Cari item yang baru saja ada di bin
+        var fileName = assetPath.replace(/^.*[\\\/]/, "");
+        for (var i = targetBin.children.numItems - 1; i >= 0; i--) {
+          if (String(targetBin.children[i].name).indexOf(fileName.split(".")[0]) !== -1) {
+            clipItem = targetBin.children[i];
+            break;
+          }
+        }
+      }
 
-      var timeSec = seq.getPlayerPosition().seconds;
+      if (!clipItem) {
+        return toJson({ ok: false, error: "Item hasil import tidak ditemukan di bin." });
+      }
+
       var videoTracks = seq.videoTracks;
       var targetTrack = videoTracks.numTracks > 0 ? videoTracks[0] : null;
       if (!targetTrack) return toJson({ ok: false, error: "Video track tidak tersedia." });
@@ -209,15 +286,22 @@
         for (var i = 0; i < clip.components.numItems; i++) {
           var comp = clip.components[i];
           var match = String(comp.matchName || "");
-          if (match.indexOf("AE.Mogrt") !== -1 || match.indexOf("Graphic") !== -1) {
+          if (match.indexOf("AE.Mogrt") !== -1 || match.indexOf("Graphic") !== -1 || comp.displayName === "Graphic Parameters") {
             isMogrt = true;
           }
 
           var props = [];
+          var currentGroup = "General";
           if (comp.properties) {
             for (var p = 0; p < comp.properties.numItems; p++) {
               var norm = normalizeProperty(comp.properties[p], p);
-              if (norm) props.push(norm);
+              if (!norm) continue;
+              if (norm.kind === "group_header") {
+                currentGroup = norm.displayName;
+                continue;
+              }
+              norm.groupName = currentGroup;
+              props.push(norm);
             }
           }
 
@@ -268,8 +352,14 @@
           var currentRaw = prop.getValue();
           if (typeof currentRaw === "string" && trimStr(currentRaw).charAt(0) === "{") {
             var parsed = JSON.parse(currentRaw);
-            if (parsed && parsed.textEditValue) {
-              parsed.textEditValue = [String(val)];
+            if (parsed) {
+              if (data.field === "fontSize" && parsed.fontSizeEditValue) {
+                parsed.fontSizeEditValue = [Number(val) || 50];
+              } else if (data.field === "font" && parsed.fontEditValue) {
+                parsed.fontEditValue = [String(val)];
+              } else if (parsed.textEditValue) {
+                parsed.textEditValue = [String(val)];
+              }
               prop.setValue(JSON.stringify(parsed), true);
               return toJson({ ok: true });
             }
