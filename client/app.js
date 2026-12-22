@@ -1110,6 +1110,25 @@
     return row;
   }
 
+  function buildMediaCard() {
+    const card = document.createElement("div");
+    card.className = "media-card";
+    const btn = document.createElement("button");
+    btn.className = "btn btn-primary";
+    btn.textContent = "Impor Media";
+    btn.addEventListener("click", async () => {
+      const res = await evalHost("nugrahaveImportMedia()");
+      if (res && res.ok) setStatus(`${res.name} ada di bin "Nugrahave Media". Seret ke kolom media di Properties > Templates.`);
+      else setStatus(res && res.cancelled ? "Impor dibatalkan." : `Error: ${(res && res.error) || "Gagal mengimpor."}`);
+    });
+    const hint = document.createElement("span");
+    hint.className = "muted";
+    hint.textContent = "Untuk template dengan kolom media: impor di sini, lalu seret dari panel Project ke Properties > Templates.";
+    card.appendChild(btn);
+    card.appendChild(hint);
+    return card;
+  }
+
   function renderEffectsData(res) {
     const labelEl = document.getElementById("selectedClipLabel");
     const indicatorEl = document.getElementById("syncIndicator");
@@ -1137,6 +1156,8 @@
       ...comps.filter((c) => c.isGraphicComp),
       ...comps.filter((c) => !c.isGraphicComp)
     ];
+
+    if (res.isMogrt) containerEl.appendChild(buildMediaCard());
 
     sortedComps.forEach((comp) => {
       const visibleProps = comp.properties || [];
