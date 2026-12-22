@@ -9,38 +9,41 @@
 <body>
   <header class="topbar">
     <div class="tabs" role="tablist">
-      <button id="tabPresets" class="tab active" role="tab" aria-selected="true">Presets</button>
-      <button id="tabEffects" class="tab" role="tab" aria-selected="false">Effects &amp; MOGRT</button>
+      <button id="tabPresets" class="tab active" role="tab" aria-selected="true">Browse</button>
+      <button id="tabEffects" class="tab" role="tab" aria-selected="false">Edit</button>
     </div>
     <div class="topbar-actions">
-      <span id="liveBadge" class="badge">Auto-Sync</span>
       <button id="importBtn" class="btn btn-primary">+ Import Folder</button>
-      <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
     </div>
   </header>
 
   <section id="panelPresets" class="panel active">
-    <div class="controls">
-      <input id="searchInput" type="search" placeholder="Cari preset atau folder..." />
-      <select id="categoryFilter">
-        <option value="ALL">Semua Folder</option>
-      </select>
+    <div class="composer-split">
+      <aside class="sidebar">
+        <div class="search-wrap">
+          <input id="searchInput" type="search" placeholder="Cari preset..." />
+        </div>
+        <nav id="folderNav" class="folder-nav"></nav>
+      </aside>
+      <main class="preview-pane">
+        <div class="pane-header">
+          <span id="activeFolderTitle" class="pane-title">All Presets</span>
+          <span id="activeFolderCount" class="pane-count">0 items</span>
+        </div>
+        <div id="presetList" class="preset-grid"></div>
+      </main>
     </div>
-    <div id="presetList" class="folder-list"></div>
   </section>
 
   <section id="panelEffects" class="panel">
-    <div class="prop-header">
-      <div>
-        <div class="prop-kicker">Active Clip / MOGRT</div>
-        <div id="selectedClipLabel" class="prop-clip-name">Belum ada klip dipilih di timeline.</div>
+    <div class="adobe-prop-header">
+      <div class="adobe-clip-info">
+        <span id="selectedClipLabel" class="adobe-clip-name">Belum ada klip dipilih</span>
+        <span id="syncIndicator" class="adobe-sync-badge">Idle</span>
       </div>
-      <div class="prop-meta">
-        <span id="syncIndicator" class="muted">Menunggu seleksi...</span>
-        <button id="modeToggleBtn" class="btn btn-ghost">Mode: Simple</button>
-      </div>
+      <button id="modeToggleBtn" class="btn btn-ghost">Mode: Simple</button>
     </div>
-    <div id="effectsContainer" class="prop-scroll"></div>
+    <div id="effectsContainer" class="adobe-prop-scroll"></div>
   </section>
 
   <footer id="statusBar" class="statusbar">Siap.</footer>

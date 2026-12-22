@@ -95,7 +95,6 @@
 
     var lowerName = name.toLowerCase();
 
-    // Deteksi header grup bawaan MOGRT (misal: Global Controls, Color Controls, Text, Media)
     if (looksLikeGroupHeaderValue(rawVal)) {
       return {
         index: index,
@@ -106,7 +105,6 @@
       };
     }
 
-    // Deteksi MOGRT Source Text (Opsi A: pisahkan Text, Font, Font Size)
     if (name === "Source Text" && typeof rawVal === "string" && trimStr(rawVal).charAt(0) === "{") {
       var meta = parseMogrtTextJson(rawVal);
       return {
@@ -193,6 +191,16 @@
     return null;
   }
 
+  $.global.nugrahavePickFolder = function () {
+    try {
+      var f = Folder.selectDialog("Pilih folder preset / MOGRT");
+      if (!f) return toJson({ ok: false, cancelled: true });
+      return toJson({ ok: true, path: f.fsName, name: f.name });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
       var payload = JSON.parse(payloadJson);
@@ -205,11 +213,9 @@
       var playerPos = seq.getPlayerPosition();
       var timeSec = playerPos.seconds;
 
-      // Khusus .mogrt gunakan importMGT agar langsung terpasang di timeline
       if (lowerPath.indexOf(".mogrt") !== -1) {
         var mgtItem = seq.importMGT(assetPath, playerPos.ticks, 0, 0);
         if (!mgtItem) {
-          // Fallback ke track kosong paling atas jika track 0 penuh
           var targetIdx = Math.max(0, seq.videoTracks.numTracks - 1);
           mgtItem = seq.importMGT(assetPath, playerPos.ticks, targetIdx, 0);
         }
@@ -219,7 +225,6 @@
         return toJson({ ok: false, error: "Gagal memasang file MOGRT ke timeline." });
       }
 
-      // Selain MOGRT (.mp4, .mov, .prproj, dll.)
       var targetBin = findOrCreateBin("Nugrahave Presets");
       var beforeCount = targetBin.children.numItems;
       var imported = app.project.importFiles([assetPath], true, targetBin, false);
@@ -229,7 +234,6 @@
       if (targetBin.children.numItems > beforeCount) {
         clipItem = targetBin.children[targetBin.children.numItems - 1];
       } else {
-        // Cari item yang baru saja ada di bin
         var fileName = assetPath.replace(/^.*[\\\/]/, "");
         for (var i = targetBin.children.numItems - 1; i >= 0; i--) {
           if (String(targetBin.children[i].name).indexOf(fileName.split(".")[0]) !== -1) {

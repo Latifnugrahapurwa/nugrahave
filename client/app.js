@@ -2,11 +2,13 @@
   const csInterface = new CSInterface();
   const fs = require("fs");
   const path = require("path");
+  const { execFileSync } = require("child_process");
 
   const extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
   const builtInManifestPath = path.join(extRoot, "presets", "built-in", "manifest.json");
   const userManifestPath = path.join(extRoot, "presets", "user", "manifest.json");
   const userAssetsDir = path.join(extRoot, "presets", "user", "assets");
+  const thumbsDir = path.join(extRoot, "presets", "user", "thumbs");
 
   const tabPresetsEl = document.getElementById("tabPresets");
   const tabEffectsEl = document.getElementById("tabEffects");
@@ -14,19 +16,20 @@
   const panelEffectsEl = document.getElementById("panelEffects");
   const modeToggleBtnEl = document.getElementById("modeToggleBtn");
 
+  const folderNavEl = document.getElementById("folderNav");
+  const activeFolderTitleEl = document.getElementById("activeFolderTitle");
+  const activeFolderCountEl = document.getElementById("activeFolderCount");
   const presetListEl = document.getElementById("presetList");
   const searchInputEl = document.getElementById("searchInput");
-  const categoryFilterEl = document.getElementById("categoryFilter");
   const importBtnEl = document.getElementById("importBtn");
-  const folderInputEl = document.getElementById("folderInput");
   const statusBarEl = document.getElementById("statusBar");
 
   let allPresets = [];
+  let selectedFolder = "ALL";
   let lastSignature = "";
   let lastEffectsData = null;
   let isSyncing = false;
   let showAdvanced = false;
-  let openFolders = new Set();
   let openComponents = new Set(["Graphic Parameters", "Motion", "Opacity"]);
 
   const ALLOWED_EXT = new Set([".mogrt", ".prproj", ".prfpset", ".mp4", ".mov"]);
@@ -81,17 +84,44 @@
     return Math.round((Number(n) || 0) * 100) / 100;
   }
 
-  function updateCategoryDropdown() {
-    const current = categoryFilterEl.value;
-    const folders = Array.from(new Set(allPresets.map((p) => p.folder || p.category || "Lainnya"))).sort();
-    categoryFilterEl.innerHTML = `<option value="ALL">Semua Folder</option>`;
-    folders.forEach((f) => {
-      const opt = document.createElement("option");
-      opt.value = f;
-      opt.textContent = f;
-      categoryFilterEl.appendChild(opt);
-    });
-    if (folders.includes(current) || current === "ALL") categoryFilterEl.value = current;
+  function extractMogrtThumb(mogrtPath, safeKey) {
+    try {
+      fs.mkdirSync(thumbsDir, { recursive: true });
+      const outPng = path.join(thumbsDir, safeKey + ".png");
+      if (fs.existsSync(outPng)) return outPng;
+
+      // Gunakan PowerShell .NET ZipFile untuk mengekstrak thumb.png dari arsip .mogrt di Windows
+      const psScript = [
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem;",
+        `$z = [System.IO.Compression.ZipFile]::OpenRead('${mogrtPath.replace(/'/g, "''")}');`,
+        "$e = $z.Entries | Where-Object { $_.Name -eq 'thumb.png' -or $_.Name -like '*thumb*.png' } | Select-Object -First 1;",
+        `if ($e) { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, '${outPng.replace(/'/g, "''")}', $true) };`,
+        "$z.Dispose();"
+      ].join(" ");
+      execFileSync("powershell", ["-NoProfile", "-Command", psScript], { windowsHide: true, timeout: 4000 });
+      if (fs.existsSync(outPng)) return outPng;
+    } catch (_) {}
+    return "";
+  }
+
+  function walkDirRecursive(dir, rootFolderName, outList) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+      return;
+    }
+    for (const ent of entries) {
+      const fullPath = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walkDirRecursive(fullPath, ent.name, outList);
+      } else {
+        const ext = path.extname(ent.name).toLowerCase();
+        if (ALLOWED_EXT.has(ext)) {
+          outList.push({ fullPath, fileName: ent.name, folderName: rootFolderName, ext });
+        }
+      }
+    }
   }
 
   function loadPresets() {
@@ -101,152 +131,172 @@
     }));
     const user = (readJsonSafe(userManifestPath, { presets: [] }).presets || []).map((p) => ({
       ...p,
-      folder: p.folder || p.category || "Imported"
+      folder: p.folder || p.category || "User"
     }));
     allPresets = [...builtIn, ...user];
-    if (openFolders.size === 0 && allPresets.length) {
-      openFolders.add(allPresets[0].folder);
-    }
-    updateCategoryDropdown();
-    renderPresets();
+    renderSidebarAndGrid();
   }
 
-  function renderPresets() {
+  function renderSidebarAndGrid() {
     const q = (searchInputEl.value || "").toLowerCase().trim();
-    const cat = categoryFilterEl.value;
-
-    const filtered = allPresets.filter((p) => {
-      const folder = p.folder || p.category || "Lainnya";
-      const okCat = cat === "ALL" || folder === cat;
-      const okQ = !q || p.name.toLowerCase().includes(q) || folder.toLowerCase().includes(q);
-      return okCat && okQ;
+    const folderCounts = new Map();
+    allPresets.forEach((p) => {
+      const f = p.folder || "Lainnya";
+      folderCounts.set(f, (folderCounts.get(f) || 0) + 1);
     });
+    const folders = Array.from(folderCounts.keys()).sort();
+
+    // Render Sidebar Kiri (Navigasi Folder)
+    folderNavEl.innerHTML = "";
+    const addNavBtn = (id, label, count, icon) => {
+      const btn = document.createElement("button");
+      btn.className = "nav-item" + (selectedFolder === id ? " active" : "");
+      btn.innerHTML = `<span class="nav-name">${icon} ${label}</span><span class="nav-count">${count}</span>`;
+      btn.addEventListener("click", () => {
+        selectedFolder = id;
+        renderSidebarAndGrid();
+      });
+      folderNavEl.appendChild(btn);
+    };
+
+    addNavBtn("ALL", "All Presets", allPresets.length, "🗂");
+    folders.forEach((f) => addNavBtn(f, f, folderCounts.get(f), "📁"));
+
+    // Filter Grid Kanan
+    const filtered = allPresets.filter((p) => {
+      const f = p.folder || "Lainnya";
+      const okFolder = selectedFolder === "ALL" || f === selectedFolder;
+      const okQ = !q || p.name.toLowerCase().includes(q) || f.toLowerCase().includes(q);
+      return okFolder && okQ;
+    });
+
+    activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "All Presets" : selectedFolder;
+    activeFolderCountEl.textContent = `${filtered.length} items`;
 
     presetListEl.innerHTML = "";
     if (!filtered.length) {
-      presetListEl.innerHTML = `<div class="muted">Tidak ada preset cocok. Klik <b>+ Import Folder</b> untuk menambahkan pack preset.</div>`;
+      presetListEl.innerHTML = `<div class="muted">Tidak ada preset di folder ini. Klik <b>+ Import Folder</b> untuk menambahkan pack.</div>`;
       return;
     }
 
-    const grouped = new Map();
-    filtered.forEach((p) => {
-      const key = p.folder || p.category || "Lainnya";
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(p);
-    });
+    filtered.forEach((preset) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.draggable = true;
+      card.title = `${preset.name} (Klik dua kali atau drag ke timeline)`;
 
-    grouped.forEach((items, folderName) => {
-      const groupEl = document.createElement("div");
-      const isOpen = q.length > 0 || openFolders.has(folderName);
-      groupEl.className = "folder-group" + (isOpen ? " open" : "");
-
-      const header = document.createElement("button");
-      header.className = "folder-header";
-      header.innerHTML = `<span>📁 ${folderName}</span><span class="count">${items.length} preset</span>`;
-      header.addEventListener("click", () => {
-        if (openFolders.has(folderName)) openFolders.delete(folderName);
-        else openFolders.add(folderName);
-        groupEl.classList.toggle("open");
+      card.addEventListener("dragstart", (ev) => {
+        if (preset.assetPath) {
+          ev.dataTransfer.setData("text/uri-list", "file:///" + preset.assetPath.replace(/\\/g, "/"));
+          ev.dataTransfer.setData("text/plain", preset.assetPath);
+        }
       });
 
-      const body = document.createElement("div");
-      body.className = "folder-body";
-      const grid = document.createElement("div");
-      grid.className = "preset-grid";
+      const applyNow = async () => {
+        setStatus(`Menerapkan ${preset.name}...`);
+        const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath }));
+        const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
+        setStatus(res.ok ? res.message : `Error: ${res.error}`);
+      };
 
-      items.forEach((preset) => {
-        const card = document.createElement("div");
-        card.className = "card";
+      card.addEventListener("dblclick", applyNow);
 
-        const previewBox = document.createElement("div");
-        previewBox.className = "preview-box";
-        if (preset.previewPath && fs.existsSync(preset.previewPath)) {
+      const previewBox = document.createElement("div");
+      previewBox.className = "preview-box";
+      if (preset.previewPath && fs.existsSync(preset.previewPath)) {
+        const pExt = path.extname(preset.previewPath).toLowerCase();
+        if (pExt === ".mp4" || pExt === ".mov") {
           const vid = document.createElement("video");
           vid.src = `file:///${preset.previewPath.replace(/\\/g, "/")}`;
           vid.muted = true;
           vid.loop = true;
-          vid.preload = "none";
+          vid.preload = "metadata";
           card.addEventListener("mouseenter", () => vid.play().catch(() => {}));
           card.addEventListener("mouseleave", () => { vid.pause(); vid.currentTime = 0; });
           previewBox.appendChild(vid);
         } else {
-          previewBox.innerHTML = `<span class="muted">${(preset.type || "preset").toUpperCase()}</span>`;
+          const img = document.createElement("img");
+          img.src = `file:///${preset.previewPath.replace(/\\/g, "/")}`;
+          previewBox.appendChild(img);
         }
+      } else {
+        previewBox.innerHTML = `<span class="preview-badge">${(preset.type || "MOGRT").toUpperCase()}</span>`;
+      }
 
-        const cBody = document.createElement("div");
-        cBody.className = "card-body";
-        cBody.innerHTML = `
-          <div class="card-title" title="${preset.name}">${preset.name}</div>
-          <div class="card-meta">${preset.source || "user"}</div>
-        `;
-
-        const applyBtn = document.createElement("button");
-        applyBtn.className = "btn btn-primary";
-        applyBtn.textContent = "Apply";
-        applyBtn.addEventListener("click", async () => {
-          setStatus(`Menerapkan ${preset.name}...`);
-          const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath }));
-          const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
-          setStatus(res.ok ? res.message : `Error: ${res.error}`);
-        });
-
-        cBody.appendChild(applyBtn);
-        card.appendChild(previewBox);
-        card.appendChild(cBody);
-        grid.appendChild(card);
+      const overlay = document.createElement("div");
+      overlay.className = "add-overlay";
+      const addBtn = document.createElement("button");
+      addBtn.textContent = "+ Add";
+      addBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        applyNow();
       });
+      overlay.appendChild(addBtn);
+      previewBox.appendChild(overlay);
 
-      body.appendChild(grid);
-      groupEl.appendChild(header);
-      groupEl.appendChild(body);
-      presetListEl.appendChild(groupEl);
+      const footer = document.createElement("div");
+      footer.className = "card-footer";
+      footer.innerHTML = `<span class="card-title">${preset.name}</span>`;
+
+      card.appendChild(previewBox);
+      card.appendChild(footer);
+      presetListEl.appendChild(card);
     });
   }
 
-  importBtnEl.addEventListener("click", () => folderInputEl.click());
-  folderInputEl.addEventListener("change", (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
+  // Gunakan dialog folder native ExtendScript agar bebas bug Browse For Folder CEP
+  importBtnEl.addEventListener("click", async () => {
+    const picked = await evalHost("nugrahavePickFolder()");
+    if (!picked || !picked.ok) {
+      if (picked && !picked.cancelled && picked.error) {
+        setStatus(`Error pilih folder: ${picked.error}`);
+      }
+      return;
+    }
 
-    const validFiles = files.filter((f) => ALLOWED_EXT.has(path.extname(f.name).toLowerCase()));
-    if (!validFiles.length) {
+    const found = [];
+    walkDirRecursive(picked.path, picked.name || path.basename(picked.path), found);
+    if (!found.length) {
       setStatus("Tidak ada file .mogrt/.prproj/.prfpset/.mp4/.mov di folder tersebut.");
-      folderInputEl.value = "";
       return;
     }
 
     const userData = readJsonSafe(userManifestPath, { presets: [] });
-    let importedCount = 0;
+    let added = 0;
 
-    validFiles.forEach((file) => {
-      const rel = (file.webkitRelativePath || file.name).replace(/\\/g, "/");
-      const parts = rel.split("/").filter(Boolean);
-      const folderName = parts.length > 1 ? parts[0] : "Imported";
-      const safeFolder = folderName.replace(/[<>:"/\\|?*]/g, "_");
+    found.forEach((item) => {
+      const safeFolder = item.folderName.replace(/[<>:"/\\|?*]/g, "_");
       const destDir = path.join(userAssetsDir, safeFolder);
       fs.mkdirSync(destDir, { recursive: true });
+      const destPath = path.join(destDir, item.fileName);
+      if (item.fullPath !== destPath) {
+        fs.copyFileSync(item.fullPath, destPath);
+      }
 
-      const destPath = path.join(destDir, file.name);
-      fs.copyFileSync(file.path, destPath);
-      const ext = path.extname(file.name).replace(".", "").toLowerCase();
+      const baseName = path.basename(item.fileName, item.ext);
+      let thumb = "";
+      if (item.ext === ".mogrt") {
+        thumb = extractMogrtThumb(destPath, `${safeFolder}_${baseName.replace(/\W+/g, "_")}`);
+      } else if (item.ext === ".mp4" || item.ext === ".mov") {
+        thumb = destPath;
+      }
 
       userData.presets.push({
         id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: path.basename(file.name, path.extname(file.name)),
-        folder: folderName,
-        category: folderName,
-        type: ext || "asset",
+        name: baseName,
+        folder: item.folderName,
+        category: item.folderName,
+        type: item.ext.replace(".", ""),
         assetPath: destPath,
-        previewPath: ["mp4", "mov"].includes(ext) ? destPath : "",
+        previewPath: thumb,
         source: "user"
       });
-      openFolders.add(folderName);
-      importedCount++;
+      added++;
     });
 
     writeJsonSafe(userManifestPath, userData);
-    setStatus(`${importedCount} preset diimpor & dikelompokkan berdasarkan folder.`);
-    folderInputEl.value = "";
+    selectedFolder = picked.name || "ALL";
+    setStatus(`${added} preset diimpor dari "${picked.name}".`);
     loadPresets();
   });
 
@@ -290,7 +340,8 @@
 
     const resetBtn = document.createElement("button");
     resetBtn.className = "btn-reset";
-    resetBtn.textContent = "Reset";
+    resetBtn.textContent = "↺";
+    resetBtn.title = "Reset ke nilai awal";
 
     const initialValue = JSON.parse(JSON.stringify(prop.value));
 
@@ -300,7 +351,6 @@
 
       const ta = document.createElement("textarea");
       ta.value = String(prop.value || "");
-      ta.placeholder = "Teks MOGRT...";
       ta.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text"));
       card.appendChild(ta);
 
@@ -318,7 +368,7 @@
         sizeInp.type = "number";
         sizeInp.step = "1";
         sizeInp.value = prop.fontSize !== null ? String(round2(prop.fontSize)) : "";
-        sizeInp.placeholder = "Size px";
+        sizeInp.placeholder = "Size";
         sizeInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
 
         fontRow.appendChild(fontInp);
@@ -454,7 +504,7 @@
       return;
     }
     if (!res.clipName) {
-      labelEl.textContent = "Belum ada klip dipilih di timeline.";
+      labelEl.textContent = "Belum ada klip dipilih";
       indicatorEl.textContent = "Idle";
       containerEl.innerHTML = "";
       return;
@@ -469,21 +519,23 @@
       if (!visibleProps.length) return;
 
       const card = document.createElement("div");
-      card.className = "comp-card" + (openComponents.has(comp.displayName) ? " open" : "");
+      const isOpen = openComponents.has(comp.displayName);
+      card.className = "comp-card" + (isOpen ? " open" : "");
 
       const summary = document.createElement("button");
       summary.className = "comp-summary";
-      summary.innerHTML = `<span>${comp.displayName}</span><span>${visibleProps.length} params</span>`;
+      summary.innerHTML = `<span><span class="comp-chevron">${isOpen ? "▾" : "▸"}</span>${comp.displayName}</span><span class="muted">${visibleProps.length}</span>`;
       summary.addEventListener("click", () => {
-        if (openComponents.has(comp.displayName)) openComponents.delete(comp.displayName);
-        else openComponents.add(comp.displayName);
-        card.classList.toggle("open");
+        const nextOpen = !card.classList.contains("open");
+        if (nextOpen) openComponents.add(comp.displayName);
+        else openComponents.delete(comp.displayName);
+        card.classList.toggle("open", nextOpen);
+        summary.querySelector(".comp-chevron").textContent = nextOpen ? "▾" : "▸";
       });
 
       const body = document.createElement("div");
       body.className = "comp-body";
 
-      // Kelompokkan parameter berdasarkan groupName bawaan MOGRT (Global Controls, Color Controls, Text, Media, dll.)
       const subGroups = new Map();
       visibleProps.forEach((prop) => {
         const g = prop.groupName || "General";
@@ -546,8 +598,7 @@
     }
   }, 700);
 
-  searchInputEl.addEventListener("input", renderPresets);
-  categoryFilterEl.addEventListener("change", renderPresets);
+  searchInputEl.addEventListener("input", renderSidebarAndGrid);
 
   loadPresets();
 })();
