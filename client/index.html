@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nugrahave</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Nugrahave</div>
+    <button id="importBtn" class="btn btn-primary">+ Import Preset</button>
+    <input id="fileInput" type="file" multiple accept=".mogrt,.prproj,.prfpset,.mp4,.mov" hidden />
+  </header>
+
+  <section class="controls">
+    <input id="searchInput" type="search" placeholder="Cari preset..." />
+    <select id="categoryFilter">
+      <option value="ALL">Semua Kategori</option>
+      <option value="Titles">Titles</option>
+      <option value="Transitions">Transitions</option>
+      <option value="Effects">Effects</option>
+      <option value="User">User</option>
+    </select>
+  </section>
+
+  <main class="layout">
+    <section id="presetList" class="preset-grid"></section>
+
+    <aside class="inspector">
+      <div class="inspector-head">
+        <h3>Effect Controls</h3>
+        <button id="refreshSelectionBtn" class="btn btn-ghost">Sync Klip</button>
+      </div>
+      <div id="selectedClipLabel" class="muted">Belum ada klip dipilih</div>
+      <div id="effectsContainer"></div>
+    </aside>
+  </main>
+
+  <footer id="statusBar" class="statusbar">Siap.</footer>
+
+  <script src="./CSInterface.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
