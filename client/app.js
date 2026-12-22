@@ -166,30 +166,124 @@
     return Math.round((Number(n) || 0) * 100) / 100;
   }
 
-  // Durasi MOGRT (detik) dari definition.json di dalam zip; 0 jika tidak terbaca
-  function mogrtDuration(file) {
+  // Ambil satu file dari dalam MOGRT (zip); null jika tidak ada atau rusak
+  function readZipEntry(file, name) {
     try {
       const buf = fs.readFileSync(file);
       const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
       let pos = buf.readUInt32LE(end + 16);
       for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
         const nameLen = buf.readUInt16LE(pos + 28);
-        if (buf.toString("utf8", pos + 46, pos + 46 + nameLen) === "definition.json") {
+        if (buf.toString("utf8", pos + 46, pos + 46 + nameLen) === name) {
           const local = buf.readUInt32LE(pos + 42);
           const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-          let data = buf.slice(start, start + buf.readUInt32LE(pos + 20));
-          if (buf.readUInt16LE(pos + 10) === 8) data = require("zlib").inflateRawSync(data);
-          let seconds = 0;
-          JSON.parse(data.toString("utf8").replace(/^\uFEFF/, ""), (k, v) => {
-            if (k === "duration" && v && v.scale) seconds = Math.max(seconds, v.value / v.scale);
-            return v;
-          });
-          return seconds;
+          const data = buf.slice(start, start + buf.readUInt32LE(pos + 20));
+          return buf.readUInt16LE(pos + 10) === 8 ? require("zlib").inflateRawSync(data) : data;
         }
         pos += 46 + nameLen + buf.readUInt16LE(pos + 30) + buf.readUInt16LE(pos + 32);
       }
     } catch (_) {}
-    return 0;
+    return null;
+  }
+
+  const infoCache = new Map();
+
+  // Durasi, teks contoh, dan thumbnail bawaan MOGRT
+  function mogrtInfo(file) {
+    if (infoCache.has(file)) return infoCache.get(file);
+    const info = { duration: 0, texts: [], thumb: "" };
+    const definition = readZipEntry(file, "definition.json");
+    if (definition) {
+      try {
+        JSON.parse(definition.toString("utf8").replace(/^\uFEFF/, ""), (k, v) => {
+          if (k === "duration" && v && v.scale) info.duration = Math.max(info.duration, v.value / v.scale);
+          if (k === "textEditValue" && typeof v === "string" && v.trim()) info.texts.push(v.trim());
+          return v;
+        });
+      } catch (_) {}
+    }
+    const png = readZipEntry(file, "thumb.png");
+    if (png) info.thumb = `data:image/png;base64,${png.toString("base64")}`;
+    infoCache.set(file, info);
+    return info;
+  }
+
+  const PREVIEW_EXT = [".gif", ".webm", ".png", ".jpg"];
+  const fileUrl = (p) => require("url").pathToFileURL(p).href;
+
+  // File pratinjau buatan sendiri: nama sama dengan preset, di folder yang sama
+  function sidecars(assetPath) {
+    const base = assetPath.slice(0, -path.extname(assetPath).length);
+    return PREVIEW_EXT.map((ext) => base + ext).filter((p) => fs.existsSync(p));
+  }
+
+  // Thumbnail polos (hitam/transparan) tidak berguna sebagai pratinjau
+  function isBlank(img) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 90;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 160, 90);
+    ctx.drawImage(img, 0, 0, 160, 90);
+    const px = ctx.getImageData(0, 0, 160, 90).data;
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = (px[i] + px[i + 1] + px[i + 2]) / 3;
+      min = Math.min(min, lum);
+      max = Math.max(max, lum);
+    }
+    return max - min < 12;
+  }
+
+  function buildPreview(box, card, preset) {
+    const isMogrt = preset.type === "mogrt";
+    const info = isMogrt ? mogrtInfo(preset.assetPath) : { texts: [], thumb: "" };
+    const own = sidecars(preset.assetPath);
+    const still = own.find((p) => /\.(png|jpg)$/i.test(p));
+    const motion = own.find((p) => /\.(gif|webm)$/i.test(p)) || (isMogrt ? "" : preset.assetPath);
+
+    const showText = () => {
+      box.insertAdjacentHTML("afterbegin",
+        `<span class="preview-text">${esc(info.texts.slice(0, 3).join("\n") || preset.name)}</span>`);
+    };
+
+    const src = still ? fileUrl(still) : info.thumb;
+    if (src) {
+      const img = document.createElement("img");
+      img.className = "preview-still";
+      img.onload = () => {
+        if (!still && isBlank(img)) {
+          img.remove();
+          showText();
+        }
+      };
+      img.src = src;
+      box.appendChild(img);
+    } else {
+      showText();
+    }
+
+    if (!motion) return;
+    let player = null;
+    card.addEventListener("mouseenter", () => {
+      const isGif = /\.gif$/i.test(motion);
+      player = document.createElement(isGif ? "img" : "video");
+      player.className = "preview-motion";
+      if (!isGif) {
+        player.muted = true;
+        player.loop = true;
+        player.autoplay = true;
+        player.onerror = () => player && player.remove();
+      }
+      player.src = fileUrl(motion);
+      box.insertBefore(player, box.querySelector(".add-overlay"));
+    });
+    card.addEventListener("mouseleave", () => {
+      if (player) player.remove();
+      player = null;
+    });
   }
 
   function walkDirRecursive(dir, rootFolderName, outList) {
@@ -348,7 +442,7 @@
 
       const applyNow = async () => {
         setStatus(`Menerapkan ${preset.name}...`);
-        const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath, duration: mogrtDuration(preset.assetPath) }));
+        const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath, duration: preset.type === "mogrt" ? mogrtInfo(preset.assetPath).duration : 0 }));
         const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
         setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang preset."}`);
       };
@@ -357,25 +451,7 @@
 
       const previewBox = document.createElement("div");
       previewBox.className = "preview-box";
-      if (preset.previewPath && fs.existsSync(preset.previewPath)) {
-        const pExt = path.extname(preset.previewPath).toLowerCase();
-        if (pExt === ".mp4" || pExt === ".mov") {
-          const vid = document.createElement("video");
-          vid.src = `file:///${preset.previewPath.replace(/\\/g, "/")}`;
-          vid.muted = true;
-          vid.loop = true;
-          vid.preload = "metadata";
-          card.addEventListener("mouseenter", () => vid.play().catch(() => {}));
-          card.addEventListener("mouseleave", () => { vid.pause(); vid.currentTime = 0; });
-          previewBox.appendChild(vid);
-        } else {
-          const img = document.createElement("img");
-          img.src = `file:///${preset.previewPath.replace(/\\/g, "/")}`;
-          previewBox.appendChild(img);
-        }
-      } else {
-        previewBox.innerHTML = `<span class="preview-badge">${esc((preset.type || "MOGRT").toUpperCase())}</span>`;
-      }
+      buildPreview(previewBox, card, preset);
 
       const overlay = document.createElement("div");
       overlay.className = "add-overlay";
@@ -431,7 +507,10 @@
         }
 
         const destDir = path.join(userAssetsDir, safeName(item.folderName));
-        const rel = toRel(copyUnique(item.fullPath, destDir, item.fileName));
+        const dest = copyUnique(item.fullPath, destDir, item.fileName);
+        const destBase = dest.slice(0, -path.extname(dest).length);
+        sidecars(item.fullPath).forEach((p) => fs.copyFileSync(p, destBase + path.extname(p)));
+        const rel = toRel(dest);
         userData.presets.push({
           id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           name: baseName,
@@ -778,6 +857,19 @@
   }, 700);
 
   searchInputEl.addEventListener("input", renderSidebarAndGrid);
+
+  const sizeEl = document.getElementById("sizeInput");
+  const applySize = () => presetListEl.style.setProperty("--card-min", `${sizeEl.value}px`);
+  try {
+    sizeEl.value = localStorage.getItem("cardSize") || sizeEl.value;
+  } catch (_) {}
+  applySize();
+  sizeEl.addEventListener("input", () => {
+    applySize();
+    try {
+      localStorage.setItem("cardSize", sizeEl.value);
+    } catch (_) {}
+  });
 
   loadPresets();
 })();
