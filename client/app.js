@@ -2,19 +2,18 @@
   const csInterface = new CSInterface();
   const fs = require("fs");
   const path = require("path");
-  const { execFileSync } = require("child_process");
 
   const extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
   const builtInManifestPath = path.join(extRoot, "presets", "built-in", "manifest.json");
   const userManifestPath = path.join(extRoot, "presets", "user", "manifest.json");
   const userAssetsDir = path.join(extRoot, "presets", "user", "assets");
-  const thumbsDir = path.join(extRoot, "presets", "user", "thumbs");
 
   const tabPresetsEl = document.getElementById("tabPresets");
   const tabEffectsEl = document.getElementById("tabEffects");
   const panelPresetsEl = document.getElementById("panelPresets");
   const panelEffectsEl = document.getElementById("panelEffects");
   const modeToggleBtnEl = document.getElementById("modeToggleBtn");
+  const refreshBtnEl = document.getElementById("refreshBtn");
 
   const folderNavEl = document.getElementById("folderNav");
   const activeFolderTitleEl = document.getElementById("activeFolderTitle");
@@ -44,7 +43,10 @@
     tabEffectsEl.classList.toggle("active", !isPresets);
     panelPresetsEl.classList.toggle("active", isPresets);
     panelEffectsEl.classList.toggle("active", !isPresets);
-    if (!isPresets) syncSelectedClipEffects(true);
+    if (!isPresets) {
+      lastSignature = "";
+      syncSelectedClipEffects(true);
+    }
   }
 
   tabPresetsEl.addEventListener("click", () => switchTab("presets"));
@@ -82,26 +84,6 @@
 
   function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100;
-  }
-
-  function extractMogrtThumb(mogrtPath, safeKey) {
-    try {
-      fs.mkdirSync(thumbsDir, { recursive: true });
-      const outPng = path.join(thumbsDir, safeKey + ".png");
-      if (fs.existsSync(outPng)) return outPng;
-
-      // Gunakan PowerShell .NET ZipFile untuk mengekstrak thumb.png dari arsip .mogrt di Windows
-      const psScript = [
-        "Add-Type -AssemblyName System.IO.Compression.FileSystem;",
-        `$z = [System.IO.Compression.ZipFile]::OpenRead('${mogrtPath.replace(/'/g, "''")}');`,
-        "$e = $z.Entries | Where-Object { $_.Name -eq 'thumb.png' -or $_.Name -like '*thumb*.png' } | Select-Object -First 1;",
-        `if ($e) { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, '${outPng.replace(/'/g, "''")}', $true) };`,
-        "$z.Dispose();"
-      ].join(" ");
-      execFileSync("powershell", ["-NoProfile", "-Command", psScript], { windowsHide: true, timeout: 4000 });
-      if (fs.existsSync(outPng)) return outPng;
-    } catch (_) {}
-    return "";
   }
 
   function walkDirRecursive(dir, rootFolderName, outList) {
@@ -146,7 +128,6 @@
     });
     const folders = Array.from(folderCounts.keys()).sort();
 
-    // Render Sidebar Kiri (Navigasi Folder)
     folderNavEl.innerHTML = "";
     const addNavBtn = (id, label, count, icon) => {
       const btn = document.createElement("button");
@@ -162,7 +143,6 @@
     addNavBtn("ALL", "All Presets", allPresets.length, "🗂");
     folders.forEach((f) => addNavBtn(f, f, folderCounts.get(f), "📁"));
 
-    // Filter Grid Kanan
     const filtered = allPresets.filter((p) => {
       const f = p.folder || "Lainnya";
       const okFolder = selectedFolder === "ALL" || f === selectedFolder;
@@ -182,21 +162,13 @@
     filtered.forEach((preset) => {
       const card = document.createElement("div");
       card.className = "card";
-      card.draggable = true;
-      card.title = `${preset.name} (Klik dua kali atau drag ke timeline)`;
-
-      card.addEventListener("dragstart", (ev) => {
-        if (preset.assetPath) {
-          ev.dataTransfer.setData("text/uri-list", "file:///" + preset.assetPath.replace(/\\/g, "/"));
-          ev.dataTransfer.setData("text/plain", preset.assetPath);
-        }
-      });
+      card.title = `${preset.name} (Klik + Add atau klik dua kali untuk pasang ke playhead)`;
 
       const applyNow = async () => {
         setStatus(`Menerapkan ${preset.name}...`);
         const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath }));
         const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
-        setStatus(res.ok ? res.message : `Error: ${res.error}`);
+        setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang preset."}`);
       };
 
       card.addEventListener("dblclick", applyNow);
@@ -244,13 +216,12 @@
     });
   }
 
-  // Gunakan dialog folder native ExtendScript agar bebas bug Browse For Folder CEP
   importBtnEl.addEventListener("click", async () => {
+    setStatus("Membuka dialog folder...");
     const picked = await evalHost("nugrahavePickFolder()");
     if (!picked || !picked.ok) {
-      if (picked && !picked.cancelled && picked.error) {
-        setStatus(`Error pilih folder: ${picked.error}`);
-      }
+      if (picked && picked.cancelled) setStatus("Import dibatalkan.");
+      else setStatus(`Error pilih folder: ${(picked && picked.error) || "Gagal membuka dialog."}`);
       return;
     }
 
@@ -274,12 +245,7 @@
       }
 
       const baseName = path.basename(item.fileName, item.ext);
-      let thumb = "";
-      if (item.ext === ".mogrt") {
-        thumb = extractMogrtThumb(destPath, `${safeFolder}_${baseName.replace(/\W+/g, "_")}`);
-      } else if (item.ext === ".mp4" || item.ext === ".mov") {
-        thumb = destPath;
-      }
+      const thumb = (item.ext === ".mp4" || item.ext === ".mov") ? destPath : "";
 
       userData.presets.push({
         id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -323,7 +289,7 @@
       field
     }));
     const res = await evalHost(`nugrahaveSetEffectProperty('${payload}')`);
-    if (!res.ok) setStatus(`Gagal update: ${res.error}`);
+    if (!res || !res.ok) setStatus(`Gagal update: ${(res && res.error) || "Error"}`);
   }
 
   function buildPropertyRow(compIndex, prop) {
@@ -348,7 +314,6 @@
     if (prop.kind === "mogrt_text") {
       const card = document.createElement("div");
       card.className = "mogrt-text-card";
-
       const ta = document.createElement("textarea");
       ta.value = String(prop.value || "");
       ta.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text"));
@@ -357,7 +322,6 @@
       if (prop.font || prop.fontSize !== null) {
         const fontRow = document.createElement("div");
         fontRow.className = "mogrt-font-row";
-
         const fontInp = document.createElement("input");
         fontInp.type = "text";
         fontInp.value = prop.font || "";
@@ -380,27 +344,21 @@
         ta.value = String(initialValue || "");
         pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text");
       });
-
       control.appendChild(card);
     } else if (prop.kind === "boolean") {
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = Boolean(prop.value);
       cb.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "boolean", cb.checked));
-      resetBtn.addEventListener("click", () => {
-        cb.checked = Boolean(initialValue);
-        pushPropertyValue(compIndex, prop.index, "boolean", cb.checked);
-      });
+      resetBtn.addEventListener("click", () => { cb.checked = Boolean(initialValue); pushPropertyValue(compIndex, prop.index, "boolean", cb.checked); });
       control.appendChild(cb);
     } else if (prop.kind === "number") {
       const valRounded = round2(prop.value);
       const range = document.createElement("input");
       range.type = "range";
       const isOpacity = prop.displayName.toLowerCase().includes("opacity");
-      const min = isOpacity ? 0 : -100;
-      const max = isOpacity ? 100 : 400;
-      range.min = String(Math.min(min, valRounded));
-      range.max = String(Math.max(max, valRounded));
+      range.min = String(Math.min(isOpacity ? 0 : -100, valRounded));
+      range.max = String(Math.max(isOpacity ? 100 : 400, valRounded));
       range.step = "0.5";
       range.value = String(valRounded);
 
@@ -421,7 +379,6 @@
       range.addEventListener("change", () => applyNum(range.value));
       num.addEventListener("change", () => applyNum(num.value));
       resetBtn.addEventListener("click", () => applyNum(initialValue));
-
       control.appendChild(range);
       control.appendChild(num);
     } else if (prop.kind === "color") {
@@ -432,7 +389,6 @@
       const hexTag = document.createElement("span");
       hexTag.className = "hex-tag";
       hexTag.textContent = hex.toUpperCase();
-
       picker.addEventListener("change", () => {
         hexTag.textContent = picker.value.toUpperCase();
         pushPropertyValue(compIndex, prop.index, "color", hexToRgb(picker.value));
@@ -449,18 +405,10 @@
       const group = document.createElement("div");
       group.className = "vec-group";
       const xInp = document.createElement("input");
-      xInp.type = "number";
-      xInp.step = "0.01";
-      xInp.value = String(round2(prop.value[0]));
+      xInp.type = "number"; xInp.step = "0.01"; xInp.value = String(round2(prop.value[0]));
       const yInp = document.createElement("input");
-      yInp.type = "number";
-      yInp.step = "0.01";
-      yInp.value = String(round2(prop.value[1]));
-
-      const sendVec = () => {
-        const next = [round2(xInp.value), round2(yInp.value)];
-        pushPropertyValue(compIndex, prop.index, "array", next);
-      };
+      yInp.type = "number"; yInp.step = "0.01"; yInp.value = String(round2(prop.value[1]));
+      const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [round2(xInp.value), round2(yInp.value)]);
       xInp.addEventListener("change", sendVec);
       yInp.addEventListener("change", sendVec);
       resetBtn.addEventListener("click", () => {
@@ -468,7 +416,6 @@
         yInp.value = String(round2(initialValue[1]));
         sendVec();
       });
-
       group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "X" }));
       group.appendChild(xInp);
       group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "Y" }));
@@ -480,10 +427,7 @@
       txt.style.width = "100%";
       txt.value = typeof prop.value === "object" ? JSON.stringify(prop.value) : String(prop.value);
       txt.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "string", txt.value));
-      resetBtn.addEventListener("click", () => {
-        txt.value = String(initialValue);
-        pushPropertyValue(compIndex, prop.index, "string", txt.value);
-      });
+      resetBtn.addEventListener("click", () => { txt.value = String(initialValue); pushPropertyValue(compIndex, prop.index, "string", txt.value); });
       control.appendChild(txt);
     }
 
@@ -577,6 +521,7 @@
       }
 
       const res = await evalHost("nugrahaveGetSelectedEffects()");
+      if (!res || !res.ok) lastSignature = "";
       lastEffectsData = res;
       renderEffectsData(res);
     } finally {
@@ -584,6 +529,7 @@
     }
   }
 
+  if (refreshBtnEl) refreshBtnEl.addEventListener("click", () => { lastSignature = ""; syncSelectedClipEffects(true); });
   modeToggleBtnEl.addEventListener("click", () => {
     showAdvanced = !showAdvanced;
     modeToggleBtnEl.textContent = showAdvanced ? "Mode: All" : "Mode: Simple";
