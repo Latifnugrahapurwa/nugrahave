@@ -1,0 +1,4842 @@
+
+=== FILE: D:\APP Versions\nugrahave\client\app.js ===
+(function () {
+  const csInterface = new CSInterface();
+  const fs = require("fs");
+  const path = require("path");
+  const { execFile } = require("child_process");
+
+  const extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
+  const builtInManifestPath = path.join(extRoot, "presets", "built-in", "manifest.json");
+  const legacyDir = path.join(extRoot, "presets", "user");
+  // Data pengguna di luar folder ekstensi: %APPDATA%\Nugrahave
+  const dataDir = path.join(csInterface.getSystemPath(SystemPath.USER_DATA), "Nugrahave");
+  const userManifestPath = path.join(dataDir, "manifest.json");
+  const userAssetsDir = path.join(dataDir, "assets");
+
+  const tabPresetsEl = document.getElementById("tabPresets");
+  const tabEffectsEl = document.getElementById("tabEffects");
+  const panelPresetsEl = document.getElementById("panelPresets");
+  const panelEffectsEl = document.getElementById("panelEffects");
+  const refreshBtnEl = document.getElementById("refreshBtn");
+
+  const folderNavEl = document.getElementById("folderNav");
+  const activeFolderTitleEl = document.getElementById("activeFolderTitle");
+  const activeFolderCountEl = document.getElementById("activeFolderCount");
+  const presetListEl = document.getElementById("presetList");
+  const searchInputEl = document.getElementById("searchInput");
+  const importBtnEl = document.getElementById("importBtn");
+  const statusBarEl = document.getElementById("statusBar");
+
+  let allPresets = [];
+  let selectedFolder = "ALL";
+  let lastSignature = "";
+  let isSyncing = false;
+  let openComponents = new Set(["Templates (MOGRT)"]);
+  let openSubGroups = new Set();
+
+  const ALLOWED_EXT = new Set([".mogrt", ".mp4", ".mov"]);
+
+  function setStatus(msg) {
+    statusBarEl.textContent = msg;
+  }
+
+  function switchTab(name) {
+    const isPresets = name === "presets";
+    tabPresetsEl.classList.toggle("active", isPresets);
+    tabEffectsEl.classList.toggle("active", !isPresets);
+    panelPresetsEl.classList.toggle("active", isPresets);
+    panelEffectsEl.classList.toggle("active", !isPresets);
+    if (!isPresets) {
+      lastSignature = "";
+      syncSelectedClipEffects(true);
+    }
+  }
+
+  tabPresetsEl.addEventListener("click", () => switchTab("presets"));
+  tabEffectsEl.addEventListener("click", () => switchTab("effects"));
+
+  function readJsonSafe(filePath, fallback) {
+    try {
+      if (!fs.existsSync(filePath)) return fallback;
+      return JSON.parse(fs.readFileSync(filePath, "utf8"));
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writeJsonSafe(filePath, data) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+  }
+
+  function evalHost(script) {
+    return new Promise((resolve) => {
+      csInterface.evalScript(script, (res) => {
+        try {
+          resolve(JSON.parse(res));
+        } catch (_) {
+          resolve({ ok: false, raw: res, error: res || "Respons JSX tidak valid." });
+        }
+      });
+    });
+  }
+
+  function pickFolderNativeExplorer() {
+    return new Promise((resolve) => {
+      const psCmd = [
+        "$code = @'",
+        "using System;",
+        "using System.Runtime.InteropServices;",
+        "public class WinExplorerFolderPicker {",
+        "  [ComImport, Guid(\"DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7\")] private class FileOpenDialog {}",
+        "  [ComImport, Guid(\"42f85136-db7e-439c-85f1-e4075d135fc8\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]",
+        "  private interface IFileDialog {",
+        "    [PreserveSig] int Show(IntPtr parent);",
+        "    void SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);",
+        "    void SetFileTypeIndex(uint iFileType);",
+        "    void GetFileTypeIndex(out uint piFileType);",
+        "    void Advise(IntPtr pfde, out uint pdwCookie);",
+        "    void Unadvise(uint dwCookie);",
+        "    void SetOptions(uint fos);",
+        "    void GetOptions(out uint pfos);",
+        "    void SetDefaultFolder(IntPtr psi);",
+        "    void SetFolder(IntPtr psi);",
+        "    void GetFolder(out IntPtr ppsi);",
+        "    void GetCurrentSelection(out IntPtr ppsi);",
+        "    void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);",
+        "    void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);",
+        "    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);",
+        "    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);",
+        "    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);",
+        "    void GetResult(out IntPtr ppsi);",
+        "  }",
+        "  [ComImport, Guid(\"43826d1e-e718-42ee-bc55-a1e261c37bfe\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]",
+        "  private interface IShellItem {",
+        "    void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);",
+        "    void GetParent(out IShellItem ppsi);",
+        "    void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);",
+        "  }",
+        "  public static string Pick(string title) {",
+        "    IFileDialog dlg = (IFileDialog)new FileOpenDialog();",
+        "    uint opts; dlg.GetOptions(out opts);",
+        "    dlg.SetOptions(opts | 0x00000020u | 0x00000800u);",
+        "    dlg.SetTitle(title);",
+        "    dlg.SetOkButtonLabel(\"Pilih folder\");",
+        "    int hr = dlg.Show(IntPtr.Zero);",
+        "    if (hr != 0) return \"\";",
+        "    IntPtr pItem; dlg.GetResult(out pItem);",
+        "    IShellItem item = (IShellItem)Marshal.GetObjectForIUnknown(pItem);",
+        "    string path; item.GetDisplayName(0x80058000u, out path);",
+        "    return path ?? \"\";",
+        "  }",
+        "}",
+        "'@",
+        "Add-Type -TypeDefinition $code -Language CSharp;",
+        "$p = [WinExplorerFolderPicker]::Pick('Pilih folder preset / MOGRT');",
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;",
+        "Write-Output $p;"
+      ].join("\n");
+
+      execFile(
+        "powershell",
+        ["-NoProfile", "-STA", "-NonInteractive", "-Command", psCmd],
+        { windowsHide: true },
+        async (err, stdout) => {
+          const pickedPath = (stdout || "").trim();
+          if (pickedPath) {
+            resolve({ ok: true, path: pickedPath, name: path.basename(pickedPath) });
+            return;
+          }
+          if (!err) {
+            // Dialog berjalan normal dan hasilnya kosong = pengguna menekan Batal
+            resolve({ ok: false, cancelled: true });
+            return;
+          }
+          const fallback = await evalHost("nugrahavePickFolder()");
+          resolve(fallback);
+        }
+      );
+    });
+  }
+
+  function escapeJsString(str) {
+    return String(str).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+
+  function round2(n) {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  // Ambil satu file dari dalam MOGRT (zip); null jika tidak ada atau rusak
+  function readZipEntry(file, name) {
+    try {
+      const buf = fs.readFileSync(file);
+      const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+      let pos = buf.readUInt32LE(end + 16);
+      for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
+        const nameLen = buf.readUInt16LE(pos + 28);
+        if (buf.toString("utf8", pos + 46, pos + 46 + nameLen) === name) {
+          const local = buf.readUInt32LE(pos + 42);
+          const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+          const data = buf.slice(start, start + buf.readUInt32LE(pos + 20));
+          return buf.readUInt16LE(pos + 10) === 8 ? require("zlib").inflateRawSync(data) : data;
+        }
+        pos += 46 + nameLen + buf.readUInt16LE(pos + 30) + buf.readUInt16LE(pos + 32);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  const infoCache = new Map();
+
+  // Durasi, teks contoh, dan thumbnail bawaan MOGRT
+  function mogrtInfo(file) {
+    if (infoCache.has(file)) return infoCache.get(file);
+    const info = { duration: 0, texts: [], thumb: "" };
+    const definition = readZipEntry(file, "definition.json");
+    if (definition) {
+      try {
+        const parsed = JSON.parse(definition.toString("utf8").replace(/^\uFEFF/, ""), (k, v) => {
+          if (k === "duration" && v && v.scale) info.duration = Math.max(info.duration, v.value / v.scale);
+          if (k === "textEditValue" && typeof v === "string" && v.trim()) info.texts.push(v.trim());
+          return v;
+        });
+        const source = Object.values(parsed.sourceInfoLocalized || {})[0];
+        const d = source && source.duration;
+        if (d && d.scale) info.duration = d.value / d.scale;
+      } catch (_) {}
+    }
+    const png = readZipEntry(file, "thumb.png");
+    if (png) info.thumb = `data:image/png;base64,${png.toString("base64")}`;
+    infoCache.set(file, info);
+    return info;
+  }
+
+  const PREVIEW_EXT = [".gif", ".webm", ".png", ".jpg"];
+  const fileUrl = (p) => require("url").pathToFileURL(p).href;
+
+  // File pratinjau buatan sendiri: nama sama dengan preset, di folder yang sama
+  function sidecars(assetPath) {
+    const base = assetPath.slice(0, -path.extname(assetPath).length);
+    return PREVIEW_EXT.map((ext) => base + ext).filter((p) => fs.existsSync(p));
+  }
+
+  // Thumbnail polos (hitam/transparan) tidak berguna sebagai pratinjau
+  function isBlank(img) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 90;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 160, 90);
+    ctx.drawImage(img, 0, 0, 160, 90);
+    const px = ctx.getImageData(0, 0, 160, 90).data;
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const lum = (px[i] + px[i + 1] + px[i + 2]) / 3;
+      min = Math.min(min, lum);
+      max = Math.max(max, lum);
+    }
+    return max - min < 12;
+  }
+
+  function buildPreview(box, card, preset) {
+    const isMogrt = preset.type === "mogrt";
+    const info = isMogrt ? mogrtInfo(preset.assetPath) : { texts: [], thumb: "" };
+    const own = sidecars(preset.assetPath);
+    const rendered = renderedPath(preset);
+    if (fs.existsSync(rendered)) {
+      spritePreview(box, card, rendered, info.duration);
+      return;
+    }
+    const still = own.find((p) => /\.(png|jpg)$/i.test(p));
+    const motion = own.find((p) => /\.(gif|webm)$/i.test(p)) || (isMogrt ? "" : preset.assetPath);
+
+    const showText = () => {
+      box.insertAdjacentHTML("afterbegin",
+        `<span class="preview-text">${esc(info.texts.slice(0, 3).join("\n") || preset.name)}</span>`);
+    };
+
+    const src = still ? `${fileUrl(still)}?t=${fs.statSync(still).mtimeMs}` : info.thumb;
+    if (src) {
+      const img = document.createElement("img");
+      img.className = "preview-still";
+      img.onload = () => {
+        if (!still && isBlank(img)) {
+          img.remove();
+          showText();
+        }
+      };
+      img.src = src;
+      box.appendChild(img);
+    } else {
+      showText();
+    }
+
+    if (!motion) return;
+    let player = null;
+    card.addEventListener("mouseenter", () => {
+      const isGif = /\.gif$/i.test(motion);
+      player = document.createElement(isGif ? "img" : "video");
+      player.className = "preview-motion";
+      if (!isGif) {
+        player.muted = true;
+        player.loop = true;
+        player.autoplay = true;
+        player.onerror = () => player && player.remove();
+      }
+      player.src = fileUrl(motion);
+      box.insertBefore(player, box.querySelector(".add-overlay"));
+    });
+    card.addEventListener("mouseleave", () => {
+      if (player) player.remove();
+      player = null;
+    });
+  }
+
+  function walkDirRecursive(dir, rootFolderName, outList) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+      return;
+    }
+    for (const ent of entries) {
+      const fullPath = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walkDirRecursive(fullPath, `${rootFolderName}/${ent.name}`, outList);
+      } else {
+        const ext = path.extname(ent.name).toLowerCase();
+        if (ALLOWED_EXT.has(ext)) {
+          outList.push({ fullPath, fileName: ent.name, folderName: rootFolderName, ext });
+        }
+      }
+    }
+  }
+
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  }
+
+  // Semua path di manifest disimpan relatif terhadap dataDir, dengan pemisah "/"
+  const toRel = (full) => path.relative(dataDir, full).split(path.sep).join("/");
+  const toAbs = (rel) => (rel ? path.resolve(dataDir, rel) : "");
+
+  function sameFile(a, b) {
+    try {
+      return fs.statSync(a).size === fs.statSync(b).size && fs.readFileSync(a).equals(fs.readFileSync(b));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Salin tanpa menimpa file lain yang isinya berbeda
+  function copyUnique(src, destDir, fileName) {
+    fs.mkdirSync(destDir, { recursive: true });
+    const ext = path.extname(fileName);
+    const base = path.basename(fileName, ext);
+    let dest = path.join(destDir, fileName);
+    for (let n = 2; fs.existsSync(dest); n++) {
+      if (sameFile(src, dest)) return dest;
+      dest = path.join(destDir, `${base} (${n})${ext}`);
+    }
+    fs.copyFileSync(src, dest);
+    return dest;
+  }
+
+  function readUserData() {
+    if (!fs.existsSync(userManifestPath)) return { presets: [], removed: [], labels: {} };
+    // Manifest rusak: lempar error, jangan sampai tertimpa daftar kosong
+    const data = JSON.parse(fs.readFileSync(userManifestPath, "utf8"));
+    data.presets = data.presets || [];
+    data.removed = data.removed || [];
+    data.labels = data.labels || {};
+    return data;
+  }
+
+  // Pindahkan preset dari folder ekstensi (format lama, path absolut) ke dataDir
+  function migrateLegacy() {
+    const legacy = readJsonSafe(path.join(legacyDir, "manifest.json"), { presets: [] }).presets || [];
+    const data = readUserData();
+    const known = new Set([...data.presets.map((p) => p.id), ...data.removed]);
+    let changed = false;
+
+    const locate = (stored) => {
+      if (!stored) return "";
+      const parts = String(stored).replace(/\\/g, "/").split("presets/user/");
+      const local = parts.length > 1 ? path.join(legacyDir, parts.pop()) : "";
+      if (local && fs.existsSync(local)) return local;
+      return fs.existsSync(stored) ? stored : "";
+    };
+
+    legacy.forEach((p) => {
+      if (known.has(p.id)) return;
+      const src = locate(p.assetPath);
+      if (!src || !ALLOWED_EXT.has(path.extname(src).toLowerCase())) return;
+      const folder = String(p.folder || p.category || "User");
+      const dest = copyUnique(src, path.join(userAssetsDir, safeName(folder)), path.basename(src));
+      data.presets.push({ ...p, assetPath: toRel(dest), previewPath: p.previewPath ? toRel(dest) : "" });
+      changed = true;
+    });
+
+    if (changed) writeJsonSafe(userManifestPath, data);
+  }
+
+  function safeName(name) {
+    const clean = String(name).replace(/[<>:"/\\|?*]/g, "_");
+    return /^\.*$/.test(clean) ? "_" : clean;
+  }
+
+  function loadPresets() {
+    try {
+      migrateLegacy();
+      const builtIn = readJsonSafe(builtInManifestPath, { presets: [] }).presets || [];
+      const data = readUserData();
+      labels = data.labels;
+      previewLocation = data.previewLocation || "library";
+      const user = data.presets.map((p) => ({
+        ...p,
+        assetPath: toAbs(p.assetPath),
+        previewPath: toAbs(p.previewPath)
+      }));
+      allPresets = [...builtIn, ...user]
+        .filter((p) => p.assetPath && ALLOWED_EXT.has(path.extname(p.assetPath).toLowerCase()))
+        .map((p) => ({ ...p, folder: p.folder || p.category || "User" }));
+    } catch (e) {
+      setStatus(`Gagal memuat preset: ${e.message}`);
+    }
+    renderSidebarAndGrid();
+  }
+
+  const LABELS = ["", "#c00d0d", "#e8c30a", "#14a32a", "#1db8ac", "#1c84f5", "#9a3fe8", "#e0408c"];
+  const previewsDir = path.join(dataDir, "previews");
+  let labels = {};
+  let previewLocation = "library";
+  let focusFolder = "";
+  let busy = false;
+  let menuEl = null;
+
+  const renderedPath = (p) => previewLocation === "beside"
+    ? p.assetPath.slice(0, -path.extname(p.assetPath).length) + ".sprite.jpg"
+    : path.join(previewsDir, `${safeName(p.id)}.sprite.jpg`);
+  const COLS = 6;
+  const FRAMES = 24;
+
+  const loadImage = (file) => new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Frame tidak bisa dibaca."));
+    img.src = `${fileUrl(file)}?t=${Date.now()}`;
+  });
+
+  // Gabungkan frame PNG menjadi satu gambar kecil, lalu hapus PNG-nya
+  async function buildSprite(files, output) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320 * COLS;
+    canvas.height = 180 * (FRAMES / COLS);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < files.length; i++) {
+      const img = await loadImage(files[i]);
+      ctx.drawImage(img, (i % COLS) * 320, Math.floor(i / COLS) * 180, 320, 180);
+    }
+    const jpg = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+    fs.writeFileSync(output, Buffer.from(jpg, "base64"));
+  }
+
+  function spritePreview(box, card, file, duration) {
+    const view = document.createElement("div");
+    view.className = "preview-sprite";
+    view.style.backgroundImage = `url("${fileUrl(file)}?t=${fs.statSync(file).mtimeMs}")`;
+    const bar = document.createElement("div");
+    bar.className = "preview-progress";
+    const show = (i) => {
+      view.style.backgroundPosition = `${(i % COLS) * 100 / (COLS - 1)}% ${Math.floor(i / COLS) * 100 / (FRAMES / COLS - 1)}%`;
+      bar.style.width = `${((i + 1) / FRAMES) * 100}%`;
+    };
+    let timer = null;
+    let frame = FRAMES / 2;
+    const stop = () => { clearInterval(timer); timer = null; };
+    const play = () => {
+      stop();
+      timer = setInterval(() => {
+        if (!view.isConnected) return stop();
+        frame = (frame + 1) % FRAMES;
+        show(frame);
+      }, ((duration || 4) * 1000) / FRAMES);
+    };
+    card.addEventListener("mouseenter", () => { frame = 0; show(0); play(); });
+    card.addEventListener("mouseleave", () => { stop(); frame = FRAMES / 2; show(frame); });
+    // Geser kursor di bagian bawah pratinjau untuk scrub manual
+    box.addEventListener("mousemove", (e) => {
+      const r = box.getBoundingClientRect();
+      if (e.clientY < r.bottom - 18) {
+        if (!timer) play();
+        return;
+      }
+      stop();
+      frame = Math.max(0, Math.min(FRAMES - 1, Math.floor(((e.clientX - r.left) / r.width) * FRAMES)));
+      show(frame);
+    });
+    show(frame);
+    box.appendChild(view);
+    box.appendChild(bar);
+  }
+
+  function updateData(change) {
+    const data = readUserData();
+    change(data);
+    writeJsonSafe(userManifestPath, data);
+    loadPresets();
+  }
+
+  function closeMenu() {
+    if (menuEl) menuEl.remove();
+    menuEl = null;
+  }
+
+  function showInExplorer(dir) {
+    fs.mkdirSync(dir, { recursive: true });
+    execFile("explorer", [dir]);
+  }
+
+  function removeFolder(folder) {
+    if (!window.confirm(`Hapus folder "${folder}" dari library? Salinan file di Nugrahave ikut dihapus, file sumber asli tidak.`)) return;
+    updateData((data) => {
+      const gone = data.presets.filter((p) => inside({ folder: p.folder || p.category || "User" }, folder));
+      data.presets = data.presets.filter((p) => !gone.includes(p));
+      const kept = new Set(data.presets.map((p) => toAbs(p.assetPath)));
+      gone.forEach((p) => {
+        data.removed.push(p.id);
+        const file = toAbs(p.assetPath);
+        if (!kept.has(file) && file.startsWith(userAssetsDir + path.sep)) {
+          try { fs.unlinkSync(file); } catch (_) {}
+        }
+      });
+      delete data.labels[folder];
+    });
+    selectedFolder = "ALL";
+    focusFolder = "";
+    renderSidebarAndGrid();
+    setStatus(`Folder "${folder}" dihapus.`);
+  }
+
+  async function renderPreviews(folder, onlyMissing) {
+    if (busy) return;
+    const list = allPresets.filter((p) => inside(p, folder) && p.type === "mogrt" &&
+      (!onlyMissing || !fs.existsSync(renderedPath(p))));
+    if (!list.length) {
+      setStatus("Tidak ada pratinjau yang perlu dirender.");
+      return;
+    }
+    if (!window.confirm(`Render ${list.length} pratinjau? Tiap preset dipasang sementara di sequence aktif lalu dihapus lagi. Disarankan memakai project kosong, dan jangan sentuh timeline selama proses.`)) return;
+    busy = true;
+    let done = 0;
+    let error = "";
+    for (const preset of list) {
+      setStatus(`Render ${done + 1}/${list.length}: ${preset.name}...`);
+      const output = renderedPath(preset);
+      fs.mkdirSync(path.dirname(output), { recursive: true });
+      const frames = Array.from({ length: FRAMES }, (_, i) =>
+        path.join(dataDir, "tmp", `frame_${String(i).padStart(2, "0")}.png`));
+      fs.mkdirSync(path.join(dataDir, "tmp"), { recursive: true });
+      const payload = escapeJsString(JSON.stringify({
+        assetPath: preset.assetPath,
+        duration: mogrtInfo(preset.assetPath).duration,
+        frames
+      }));
+      const res = await evalHost(`nugrahaveRenderPreview('${payload}')`);
+      try {
+        if (!res || !res.ok) throw new Error((res && res.error) || "Gagal merender.");
+        await buildSprite(frames, output);
+      } catch (e) {
+        error = e.message;
+        break;
+      } finally {
+        frames.forEach((f) => { try { fs.unlinkSync(f); } catch (_) {} });
+      }
+      done++;
+    }
+    busy = false;
+    renderSidebarAndGrid();
+    setStatus(error ? `Render berhenti (${done}/${list.length}): ${error}` : `${done} pratinjau dirender.`);
+  }
+
+  function openMenu(folder, x, y) {
+    closeMenu();
+    menuEl = document.createElement("div");
+    menuEl.className = "ctx-menu";
+    menuEl.addEventListener("click", (e) => e.stopPropagation());
+    const item = (text, action) => {
+      const btn = document.createElement("button");
+      btn.textContent = text;
+      btn.addEventListener("click", () => {
+        closeMenu();
+        try { action(); } catch (e) { setStatus(`Error: ${e.message}`); }
+      });
+      menuEl.appendChild(btn);
+    };
+    const first = allPresets.find((p) => inside(p, folder));
+    const setLocation = (value) => updateData((d) => { d.previewLocation = value; });
+    const mark = (value) => (previewLocation === value ? "✓ " : "\u2003");
+
+    item("Show in Explorer", () => showInExplorer(fs.existsSync(folderDir(folder)) ? folderDir(folder) : path.dirname(first.assetPath)));
+    item("Reload", () => { infoCache.clear(); loadPresets(); setStatus("Dimuat ulang."); });
+    item("Remove from User Library", () => removeFolder(folder));
+    item("Previews Location ▸", () => {
+      openMenu(folder, x, y);
+      menuEl.innerHTML = "";
+      item(`${mark("library")}Folder Nugrahave`, () => setLocation("library"));
+      item(`${mark("beside")}Di samping file preset`, () => setLocation("beside"));
+      item("Buka folder pratinjau", () => showInExplorer(previewLocation === "beside" ? path.dirname(first.assetPath) : previewsDir));
+    });
+    item("Render Missing Previews", () => renderPreviews(folder, true));
+    item("Re-render All Previews", () => renderPreviews(folder, false));
+    item(focusFolder ? "Unfocus Folder" : "Focus Folder", () => {
+      focusFolder = focusFolder ? "" : folder;
+      selectedFolder = folder;
+      renderSidebarAndGrid();
+    });
+
+    const row = document.createElement("div");
+    row.className = "label-row";
+    LABELS.forEach((color) => {
+      const dot = document.createElement("button");
+      dot.className = "label-dot" + ((labels[folder] || "") === color ? " active" : "");
+      dot.style.background = color || "transparent";
+      dot.textContent = color ? "" : "⊘";
+      dot.addEventListener("click", () => {
+        closeMenu();
+        updateData((d) => { d.labels[folder] = color; });
+      });
+      row.appendChild(dot);
+    });
+    menuEl.appendChild(row);
+    item("Clear all labels", () => updateData((d) => { d.labels = {}; }));
+
+    document.body.appendChild(menuEl);
+    menuEl.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menuEl.offsetWidth - 4))}px`;
+    menuEl.style.top = `${Math.max(4, Math.min(y, window.innerHeight - menuEl.offsetHeight - 4))}px`;
+  }
+
+  document.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+  const expanded = new Set();
+  const inside = (p, folder) => p.folder === folder || p.folder.startsWith(`${folder}/`);
+  const folderDir = (folder) => path.join(userAssetsDir, ...folder.split("/").map(safeName));
+  let cardById = new Map();
+
+  function addTreeRow(depth, chevron, icon, name, count, onClick) {
+    const btn = document.createElement("button");
+    btn.className = "nav-item";
+    btn.style.paddingLeft = `${6 + depth * 14}px`;
+    btn.title = name;
+    btn.innerHTML = `<span class="nav-name"><span class="chev">${chevron}</span>${icon} ${esc(name)}</span><span class="nav-count">${count}</span>`;
+    btn.addEventListener("click", onClick);
+    folderNavEl.appendChild(btn);
+    return btn;
+  }
+
+  function renderTree(q) {
+    const visible = allPresets.filter((p) => !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q));
+    const folders = new Set();
+    visible.forEach((p) => {
+      const parts = p.folder.split("/");
+      parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join("/")));
+    });
+
+    folderNavEl.innerHTML = "";
+    const all = addTreeRow(0, "", "🗂", "All Presets", allPresets.length, () => {
+      selectedFolder = "ALL";
+      renderSidebarAndGrid();
+    });
+    if (selectedFolder === "ALL") all.className += " active";
+
+    const parentOf = (f) => f.split("/").slice(0, -1).join("/");
+    const walk = (parent, depth) => {
+      Array.from(folders).filter((f) => parentOf(f) === parent).sort().forEach((folder) => {
+        if (focusFolder && !(folder === focusFolder || folder.startsWith(`${focusFolder}/`) || focusFolder.startsWith(`${folder}/`))) return;
+        const open = Boolean(q) || expanded.has(folder);
+        const row = addTreeRow(depth, open ? "▾" : "▸", "📁", folder.split("/").pop(),
+          visible.filter((p) => inside(p, folder)).length, () => {
+            if (selectedFolder === folder && expanded.has(folder)) expanded.delete(folder);
+            else expanded.add(folder);
+            selectedFolder = folder;
+            renderSidebarAndGrid();
+          });
+        if (selectedFolder === folder) row.className += " active";
+        decorateFolder(row, folder);
+        if (!open) return;
+        walk(folder, depth + 1);
+        visible.filter((p) => p.folder === folder).forEach((p) => {
+          const file = addTreeRow(depth + 1, "", "📄", p.name, "", () => {
+            if (!inside(p, selectedFolder) && selectedFolder !== "ALL") {
+              selectedFolder = p.folder;
+              renderSidebarAndGrid();
+            }
+            const card = cardById.get(p.id);
+            if (!card) return;
+            cardById.forEach((c) => c.classList.remove("selected"));
+            card.classList.add("selected");
+            card.scrollIntoView({ block: "nearest" });
+          });
+          file.addEventListener("dblclick", () => applyPreset(p));
+          makeDraggable(file, p);
+        });
+      });
+    };
+    walk("", 0);
+  }
+
+  function decorateFolder(btn, id) {
+    if (labels[id] && LABELS.includes(labels[id])) btn.style.boxShadow = `inset 4px 0 0 ${labels[id]}`;
+    const more = document.createElement("span");
+    more.className = "nav-more";
+    more.textContent = "⋯";
+    const open = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(id, e.clientX, e.clientY);
+    };
+    more.addEventListener("click", open);
+    btn.addEventListener("contextmenu", open);
+    btn.appendChild(more);
+  }
+
+  // Lacak apakah kursor yang sedang menyeret masih berada di dalam panel
+  let dragInside = true;
+  document.addEventListener("dragover", () => { dragInside = true; });
+  document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) dragInside = false; });
+
+  // Gambar penanda bernama unik; Premiere menjatuhkannya tepat di posisi kursor
+  function createMarker(preset) {
+    const marker = `__nugrahave_drop_${Date.now()}`;
+    const file = path.join(dataDir, "drop", `${marker}.png`);
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#1c5fa8";
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 32px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(preset.name, 320, 190);
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
+    return { marker, file };
+  }
+
+  async function replaceMarker(preset, marker, outside) {
+    const payload = escapeJsString(JSON.stringify({
+      marker,
+      assetPath: preset.assetPath,
+      duration: mogrtInfo(preset.assetPath).duration
+    }));
+    let res = null;
+    // Premiere butuh sesaat untuk menaruh penanda di timeline
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      res = await evalHost(`nugrahaveReplaceMarker('${payload}')`);
+      if (!res || !res.notFound) break;
+    }
+    if (res && res.notFound) {
+      if (outside) return applyPreset(preset);
+      return setStatus("Seret dibatalkan.");
+    }
+    setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang."}`);
+  }
+
+  function makeDraggable(el, preset) {
+    const isMogrt = preset.type === "mogrt";
+    let marker = "";
+    el.draggable = true;
+    el.addEventListener("dragstart", (e) => {
+      if (busy || !fs.existsSync(preset.assetPath)) {
+        e.preventDefault();
+        return;
+      }
+      closeMenu();
+      dragInside = true;
+      let file = preset.assetPath;
+      if (isMogrt) {
+        ({ marker, file } = createMarker(preset));
+        csInterface.evalScript("nugrahaveSnapshot()", () => {});
+      }
+      // Label kecil di samping kursor, agar track tujuan tidak tertutup kartu
+      const tag = document.createElement("div");
+      tag.className = "drag-tag";
+      tag.textContent = preset.name;
+      document.body.appendChild(tag);
+      e.dataTransfer.setDragImage(tag, -12, -4);
+      setTimeout(() => tag.remove(), 0);
+      e.dataTransfer.setData("com.adobe.cep.dnd.file.0", file);
+      e.dataTransfer.effectAllowed = "copy";
+      setStatus(`Lepas ${preset.name} di Timeline...`);
+    });
+    el.addEventListener("dragend", (e) => {
+      const outside = !dragInside || e.clientX < 0 || e.clientY < 0 ||
+        e.clientX > window.innerWidth || e.clientY > window.innerHeight;
+      if (isMogrt) replaceMarker(preset, marker, outside);
+      else if (e.dataTransfer.dropEffect === "none") setStatus("Seret dibatalkan.");
+      else setStatus(`${preset.name} dijatuhkan ke Premiere.`);
+    });
+  }
+
+  async function applyPreset(preset) {
+    if (busy) return;
+    setStatus(`Menerapkan ${preset.name}...`);
+    const duration = preset.type === "mogrt" ? mogrtInfo(preset.assetPath).duration : 0;
+    const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath, duration }));
+    const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
+    setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang preset."}`);
+  }
+
+  function renderSidebarAndGrid() {
+    const q = (searchInputEl.value || "").toLowerCase().trim();
+    renderTree(q);
+
+    const filtered = allPresets.filter((p) => {
+      const okFolder = selectedFolder === "ALL" || inside(p, selectedFolder);
+      const okQ = !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q);
+      return okFolder && okQ;
+    });
+
+    activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "All Presets" : selectedFolder;
+    activeFolderCountEl.textContent = `${filtered.length} items`;
+
+    presetListEl.innerHTML = "";
+    cardById = new Map();
+    if (!filtered.length) {
+      presetListEl.innerHTML = `<div class="muted">Tidak ada preset di folder ini. Klik <b>+ Import Folder</b> untuk menambahkan pack.</div>`;
+      return;
+    }
+
+    filtered.forEach((preset) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.title = `${preset.name} (Seret ke Timeline atau klik dua kali; klik dua kali memakai posisi playhead)`;
+
+      const applyNow = () => applyPreset(preset);
+      cardById.set(preset.id, card);
+      makeDraggable(card, preset);
+
+      card.addEventListener("dblclick", applyNow);
+
+      const previewBox = document.createElement("div");
+      previewBox.className = "preview-box";
+      buildPreview(previewBox, card, preset);
+
+      const overlay = document.createElement("div");
+      overlay.className = "add-overlay";
+      const addBtn = document.createElement("button");
+      addBtn.textContent = "+ Add";
+      addBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        applyNow();
+      });
+      overlay.appendChild(addBtn);
+      previewBox.appendChild(overlay);
+
+      const footer = document.createElement("div");
+      footer.className = "card-footer";
+      footer.innerHTML = `<span class="card-title">${esc(preset.name)}</span>`;
+
+      card.appendChild(previewBox);
+      card.appendChild(footer);
+      presetListEl.appendChild(card);
+    });
+  }
+
+  importBtnEl.addEventListener("click", async () => {
+    setStatus("Membuka File Explorer...");
+    const picked = await pickFolderNativeExplorer();
+    if (!picked || !picked.ok) {
+      if (picked && picked.cancelled) setStatus("Import dibatalkan.");
+      else setStatus(`Error pilih folder: ${(picked && picked.error) || "Gagal membuka dialog."}`);
+      return;
+    }
+
+    const found = [];
+    walkDirRecursive(picked.path, picked.name || path.basename(picked.path), found);
+    if (!found.length) {
+      setStatus("Tidak ada file .mogrt/.mp4/.mov di folder tersebut.");
+      return;
+    }
+
+    try {
+      const userData = readUserData();
+      let added = 0;
+      let skipped = 0;
+
+      found.forEach((item) => {
+        const type = item.ext.replace(".", "");
+        const baseName = path.basename(item.fileName, path.extname(item.fileName));
+        const duplicate = userData.presets.some((p) =>
+          p.name === baseName && p.folder === item.folderName && p.type === type &&
+          sameFile(item.fullPath, toAbs(p.assetPath)));
+        if (duplicate) {
+          skipped++;
+          return;
+        }
+
+        const destDir = folderDir(item.folderName);
+        const dest = copyUnique(item.fullPath, destDir, item.fileName);
+        const destBase = dest.slice(0, -path.extname(dest).length);
+        sidecars(item.fullPath).forEach((p) => fs.copyFileSync(p, destBase + path.extname(p)));
+        const rel = toRel(dest);
+        userData.presets.push({
+          id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: baseName,
+          folder: item.folderName,
+          category: item.folderName,
+          type,
+          assetPath: rel,
+          previewPath: type === "mogrt" ? "" : rel,
+          source: "user"
+        });
+        added++;
+      });
+
+      writeJsonSafe(userManifestPath, userData);
+      selectedFolder = "ALL";
+      loadPresets();
+      setStatus(`${added} preset diimpor, ${skipped} duplikat dilewati.`);
+    } catch (e) {
+      setStatus(`Gagal impor: ${e.message}`);
+    }
+  });
+
+  function rgbToHex(r, g, b) {
+    const toHex = (n) => Math.max(0, Math.min(255, Number(n) || 0)).toString(16).padStart(2, "0");
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+  }
+
+  function hexToRgb(hex) {
+    const clean = hex.replace("#", "");
+    return {
+      r: parseInt(clean.slice(0, 2), 16) || 0,
+      g: parseInt(clean.slice(2, 4), 16) || 0,
+      b: parseInt(clean.slice(4, 6), 16) || 0
+    };
+  }
+
+  async function pushPropertyValue(compIndex, propIndex, kind, value, field) {
+    const payload = escapeJsString(JSON.stringify({
+      componentIndex: compIndex,
+      propertyIndex: propIndex,
+      kind,
+      value,
+      field
+    }));
+    const res = await evalHost(`nugrahaveSetEffectProperty('${payload}')`);
+    if (!res || !res.ok) setStatus(`Gagal update: ${(res && res.error) || "Error"}`);
+  }
+
+  function buildPropertyRow(compIndex, prop) {
+    const row = document.createElement("div");
+    row.className = "prop-row" + (prop.kind === "mogrt_text" ? " stacked" : "");
+
+    const label = document.createElement("div");
+    label.className = "prop-label";
+    label.title = prop.rawName || prop.displayName;
+    label.textContent = prop.displayName;
+
+    const control = document.createElement("div");
+    control.className = "prop-control";
+
+    const resetBtn = document.createElement("button");
+    resetBtn.className = "btn-reset";
+    resetBtn.textContent = "↺";
+    resetBtn.title = "Reset ke nilai awal";
+
+    const initialValue = JSON.parse(JSON.stringify(prop.value));
+
+    if (prop.kind === "mogrt_text") {
+      const card = document.createElement("div");
+      card.className = "mogrt-text-card";
+      const ta = document.createElement("textarea");
+      ta.value = String(prop.value || "");
+      ta.placeholder = "Your Text Here...";
+      ta.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text"));
+      card.appendChild(ta);
+
+      const metaBar = document.createElement("div");
+      metaBar.className = "mogrt-meta-bar";
+
+      const fontInp = document.createElement("input");
+      fontInp.type = "text";
+      fontInp.className = "mogrt-font-input";
+      fontInp.value = prop.font || "";
+      fontInp.placeholder = "Font Family";
+      fontInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", fontInp.value, "font"));
+
+      const sizeWrap = document.createElement("div");
+      sizeWrap.className = "mogrt-size-wrap";
+      const sizeInp = document.createElement("input");
+      sizeInp.type = "number";
+      sizeInp.step = "1";
+      sizeInp.value = prop.fontSize !== null && !Number.isNaN(prop.fontSize) ? String(round2(prop.fontSize)) : "";
+      sizeInp.placeholder = "Size";
+      sizeInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
+      const pxTag = document.createElement("span");
+      pxTag.className = "hex-tag";
+      pxTag.textContent = "px";
+      sizeWrap.appendChild(sizeInp);
+      sizeWrap.appendChild(pxTag);
+
+      const styleToggles = document.createElement("div");
+      styleToggles.className = "mogrt-style-toggles";
+      const makeToggle = (text, title, activeInit, fieldName) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "style-toggle-btn" + (activeInit ? " active" : "");
+        btn.textContent = text;
+        btn.title = title;
+        btn.addEventListener("click", () => {
+          const next = !btn.classList.contains("active");
+          btn.classList.toggle("active", next);
+          pushPropertyValue(compIndex, prop.index, "mogrt_text", next, fieldName);
+        });
+        return btn;
+      };
+      styleToggles.appendChild(makeToggle("B", "Bold", Boolean(prop.bold), "bold"));
+      styleToggles.appendChild(makeToggle("I", "Italic", Boolean(prop.italic), "italic"));
+      styleToggles.appendChild(makeToggle("TT", "All Caps", Boolean(prop.allCaps), "allCaps"));
+      styleToggles.appendChild(makeToggle("Tt", "Small Caps", Boolean(prop.smallCaps), "smallCaps"));
+
+      metaBar.appendChild(fontInp);
+      metaBar.appendChild(sizeWrap);
+      metaBar.appendChild(styleToggles);
+      card.appendChild(metaBar);
+
+      resetBtn.addEventListener("click", () => {
+        ta.value = String(initialValue || "");
+        pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text");
+      });
+      control.appendChild(card);
+    } else if (prop.kind === "boolean") {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = Boolean(prop.value);
+      cb.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "boolean", cb.checked));
+      resetBtn.addEventListener("click", () => { cb.checked = Boolean(initialValue); pushPropertyValue(compIndex, prop.index, "boolean", cb.checked); });
+      control.appendChild(cb);
+    } else if (prop.kind === "number") {
+      const valRounded = round2(prop.value);
+      const range = document.createElement("input");
+      range.type = "range";
+      const isOpacity = prop.displayName.toLowerCase().includes("opacity");
+      range.min = String(Math.min(isOpacity ? 0 : -100, valRounded));
+      range.max = String(Math.max(isOpacity ? 100 : 400, valRounded));
+      range.step = "0.5";
+      range.value = String(valRounded);
+
+      const num = document.createElement("input");
+      num.type = "number";
+      num.step = "0.5";
+      num.value = String(valRounded);
+
+      const applyNum = (v) => {
+        const parsed = round2(v);
+        if (Number.isNaN(parsed)) return;
+        range.value = String(parsed);
+        num.value = String(parsed);
+        pushPropertyValue(compIndex, prop.index, "number", parsed);
+      };
+
+      range.addEventListener("input", () => { num.value = range.value; });
+      range.addEventListener("change", () => applyNum(range.value));
+      num.addEventListener("change", () => applyNum(num.value));
+      resetBtn.addEventListener("click", () => applyNum(initialValue));
+      control.appendChild(range);
+      control.appendChild(num);
+    } else if (prop.kind === "color") {
+      const hex = rgbToHex(prop.value.r, prop.value.g, prop.value.b);
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.value = hex;
+      const hexTag = document.createElement("span");
+      hexTag.className = "hex-tag";
+      hexTag.textContent = hex.toUpperCase();
+      picker.addEventListener("change", () => {
+        hexTag.textContent = picker.value.toUpperCase();
+        pushPropertyValue(compIndex, prop.index, "color", hexToRgb(picker.value));
+      });
+      resetBtn.addEventListener("click", () => {
+        const initHex = rgbToHex(initialValue.r, initialValue.g, initialValue.b);
+        picker.value = initHex;
+        hexTag.textContent = initHex.toUpperCase();
+        pushPropertyValue(compIndex, prop.index, "color", initialValue);
+      });
+      control.appendChild(picker);
+      control.appendChild(hexTag);
+    } else if (prop.kind === "point2d" || (prop.kind === "array" && prop.value.length === 2)) {
+      const group = document.createElement("div");
+      group.className = "vec-group";
+      const xInp = document.createElement("input");
+      xInp.type = "number"; xInp.step = "0.01"; xInp.value = String(round2(prop.value[0]));
+      const yInp = document.createElement("input");
+      yInp.type = "number"; yInp.step = "0.01"; yInp.value = String(round2(prop.value[1]));
+      const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [round2(xInp.value), round2(yInp.value)]);
+      xInp.addEventListener("change", sendVec);
+      yInp.addEventListener("change", sendVec);
+      resetBtn.addEventListener("click", () => {
+        xInp.value = String(round2(initialValue[0]));
+        yInp.value = String(round2(initialValue[1]));
+        sendVec();
+      });
+      group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "X" }));
+      group.appendChild(xInp);
+      group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "Y" }));
+      group.appendChild(yInp);
+      control.appendChild(group);
+    } else {
+      const txt = document.createElement("input");
+      txt.type = "text";
+      txt.style.width = "100%";
+      txt.value = typeof prop.value === "object" ? JSON.stringify(prop.value) : String(prop.value);
+      txt.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "string", txt.value));
+      resetBtn.addEventListener("click", () => { txt.value = String(initialValue); pushPropertyValue(compIndex, prop.index, "string", txt.value); });
+      control.appendChild(txt);
+    }
+
+    row.appendChild(label);
+    row.appendChild(control);
+    row.appendChild(resetBtn);
+    return row;
+  }
+
+  function buildMediaCard() {
+    const card = document.createElement("div");
+    card.className = "media-card";
+    const btn = document.createElement("button");
+    btn.className = "btn btn-primary";
+    btn.textContent = "Impor Media";
+    btn.addEventListener("click", async () => {
+      const res = await evalHost("nugrahaveImportMedia()");
+      if (res && res.ok) setStatus(`${res.name} ada di bin "Nugrahave Media". Seret ke kolom media di Properties > Templates.`);
+      else setStatus(res && res.cancelled ? "Impor dibatalkan." : `Error: ${(res && res.error) || "Gagal mengimpor."}`);
+    });
+    const hint = document.createElement("span");
+    hint.className = "muted";
+    hint.textContent = "Untuk template dengan kolom media: impor di sini, lalu seret dari panel Project ke Properties > Templates.";
+    card.appendChild(btn);
+    card.appendChild(hint);
+    return card;
+  }
+
+  function renderEffectsData(res) {
+    const labelEl = document.getElementById("selectedClipLabel");
+    const indicatorEl = document.getElementById("syncIndicator");
+    const containerEl = document.getElementById("effectsContainer");
+
+    if (!res || !res.ok) {
+      labelEl.textContent = (res && res.error) || "Gagal sinkronisasi.";
+      indicatorEl.textContent = "Error";
+      return;
+    }
+    if (!res.clipName) {
+      labelEl.textContent = "Belum ada klip dipilih";
+      indicatorEl.textContent = "Idle";
+      containerEl.innerHTML = "";
+      return;
+    }
+
+    labelEl.textContent = "Clip: " + res.clipName + (res.isMogrt ? "  ·  MOGRT" : "");
+    indicatorEl.textContent = "Synced";
+    containerEl.innerHTML = "";
+
+    const comps = res.components || [];
+    // Urutkan agar Templates (MOGRT) selalu berada di paling atas seperti panel Properties
+    const sortedComps = [
+      ...comps.filter((c) => c.isGraphicComp),
+      ...comps.filter((c) => !c.isGraphicComp)
+    ];
+
+    if (res.isMogrt) containerEl.appendChild(buildMediaCard());
+
+    sortedComps.forEach((comp) => {
+      const visibleProps = comp.properties || [];
+      if (!visibleProps.length) return;
+
+      const card = document.createElement("div");
+      const isOpen = openComponents.has(comp.displayName) || comp.isGraphicComp;
+      card.className = "comp-card" + (isOpen ? " open" : "");
+
+      const summary = document.createElement("button");
+      summary.className = "comp-summary";
+      summary.innerHTML = `<span><span class="comp-chevron">${isOpen ? "▾" : "▸"}</span>${esc(comp.displayName)}</span><span class="muted">${visibleProps.length}</span>`;
+      summary.addEventListener("click", () => {
+        const nextOpen = !card.classList.contains("open");
+        if (nextOpen) openComponents.add(comp.displayName);
+        else openComponents.delete(comp.displayName);
+        card.classList.toggle("open", nextOpen);
+        summary.querySelector(".comp-chevron").textContent = nextOpen ? "▾" : "▸";
+      });
+
+      const body = document.createElement("div");
+      body.className = "comp-body";
+
+      const subGroups = new Map();
+      visibleProps.forEach((prop) => {
+        const g = prop.groupName || "General";
+        if (!subGroups.has(g)) subGroups.set(g, []);
+        subGroups.get(g).push(prop);
+      });
+
+      if (subGroups.size > 1 || (subGroups.size === 1 && !subGroups.has("General"))) {
+        subGroups.forEach((items, groupName) => {
+          const sgKey = `${comp.displayName}::${groupName}`;
+          const sgOpen = openSubGroups.has(sgKey) || (comp.isGraphicComp && openSubGroups.size === 0);
+          const sg = document.createElement("div");
+          sg.className = "mogrt-subgroup" + (sgOpen ? " open" : "");
+
+          const headerBtn = document.createElement("button");
+          headerBtn.className = "mogrt-subgroup-header";
+          headerBtn.innerHTML = `<span><span class="comp-chevron">${sgOpen ? "▾" : "▸"}</span>${esc(groupName)}</span><span class="muted">${items.length}</span>`;
+          headerBtn.addEventListener("click", () => {
+            const next = !sg.classList.contains("open");
+            if (next) openSubGroups.add(sgKey);
+            else openSubGroups.delete(sgKey);
+            sg.classList.toggle("open", next);
+            headerBtn.querySelector(".comp-chevron").textContent = next ? "▾" : "▸";
+          });
+
+          const sgBody = document.createElement("div");
+          sgBody.className = "mogrt-subgroup-body";
+          items.forEach((prop) => sgBody.appendChild(buildPropertyRow(comp.index, prop)));
+
+          sg.appendChild(headerBtn);
+          sg.appendChild(sgBody);
+          body.appendChild(sg);
+        });
+      } else {
+        visibleProps.forEach((prop) => body.appendChild(buildPropertyRow(comp.index, prop)));
+      }
+
+      card.appendChild(summary);
+      card.appendChild(body);
+      containerEl.appendChild(card);
+    });
+  }
+
+  async function syncSelectedClipEffects(force = false) {
+    if (isSyncing) return;
+    isSyncing = true;
+    try {
+      if (!force) {
+        const sig = await new Promise((resolve) => {
+          csInterface.evalScript("nugrahaveGetSelectionSignature()", (r) => resolve(r || ""));
+        });
+        if (sig === lastSignature) return;
+        lastSignature = sig;
+      }
+
+      const res = await evalHost("nugrahaveGetSelectedEffects()");
+      if (!res || !res.ok) lastSignature = "";
+      renderEffectsData(res);
+    } finally {
+      isSyncing = false;
+    }
+  }
+
+  if (refreshBtnEl) refreshBtnEl.addEventListener("click", () => { lastSignature = ""; syncSelectedClipEffects(true); });
+
+  csInterface.addEventListener("com.adobe.csxs.events.PremiereSequenceSelectionChanged", () => syncSelectedClipEffects(true));
+  csInterface.addEventListener("documentAfterActivate", () => syncSelectedClipEffects(true));
+  setInterval(() => {
+    if (panelEffectsEl.classList.contains("active")) {
+      syncSelectedClipEffects(false);
+    }
+  }, 700);
+
+  searchInputEl.addEventListener("input", renderSidebarAndGrid);
+
+  const sizeEl = document.getElementById("sizeInput");
+  const applySize = () => presetListEl.style.setProperty("--card-min", `${sizeEl.value}px`);
+  try {
+    sizeEl.value = localStorage.getItem("cardSize") || sizeEl.value;
+  } catch (_) {}
+  applySize();
+  sizeEl.addEventListener("input", () => {
+    applySize();
+    try {
+      localStorage.setItem("cardSize", sizeEl.value);
+    } catch (_) {}
+  });
+
+  loadPresets();
+})();
+
+=== FILE: D:\APP Versions\nugrahave\client\browser.js ===
+function renderSidebarAndGrid() {
+  const q = (searchInputEl.value || "").toLowerCase().trim();
+  renderTree(q);
+
+  const filtered = allPresets.filter((p) => {
+    const okFolder = selectedFolder === "ALL" || inside(p, selectedFolder);
+    const okQ = !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q);
+    return okFolder && okQ;
+  });
+
+  activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "All Presets" : selectedFolder;
+  activeFolderCountEl.textContent = `${filtered.length} items`;
+
+  presetListEl.innerHTML = "";
+  cardById = new Map();
+  if (!filtered.length) {
+    presetListEl.innerHTML = `<div class="muted">Tidak ada preset di folder ini. Klik <b>+ Import Folder</b> untuk menambahkan pack.</div>`;
+    return;
+  }
+
+  filtered.forEach((preset) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.title = `${preset.name} (Klik dua kali untuk memasang di playhead)`;
+
+    const applyNow = () => applyPreset(preset);
+    cardById.set(preset.id, card);
+    makeDraggable(card, preset);
+
+    card.addEventListener("dblclick", applyNow);
+
+    const previewBox = document.createElement("div");
+    previewBox.className = "preview-box";
+    buildPreview(previewBox, card, preset);
+
+    const overlay = document.createElement("div");
+    overlay.className = "add-overlay";
+    const addBtn = document.createElement("button");
+    addBtn.textContent = "+ Add";
+    addBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      applyNow();
+    });
+    overlay.appendChild(addBtn);
+    previewBox.appendChild(overlay);
+
+    const footer = document.createElement("div");
+    footer.className = "card-footer";
+    footer.innerHTML = `<span class="card-title">${esc(preset.name)}</span>`;
+
+    card.appendChild(previewBox);
+    card.appendChild(footer);
+    presetListEl.appendChild(card);
+  });
+}
+
+importBtnEl.addEventListener("click", async () => {
+  setStatus("Membuka File Explorer...");
+  const picked = await pickFolderNativeExplorer();
+  if (!picked || !picked.ok) {
+    if (picked && picked.cancelled) setStatus("Import dibatalkan.");
+    else setStatus(`Error pilih folder: ${(picked && picked.error) || "Gagal membuka dialog."}`);
+    return;
+  }
+
+  const found = [];
+  walkDirRecursive(picked.path, picked.name || path.basename(picked.path), found);
+  if (!found.length) {
+    setStatus("Tidak ada file .mogrt/.mp4/.mov di folder tersebut.");
+    return;
+  }
+
+  try {
+    const userData = readUserData();
+    let added = 0;
+    let skipped = 0;
+
+    found.forEach((item) => {
+      const type = item.ext.replace(".", "");
+      const baseName = path.basename(item.fileName, path.extname(item.fileName));
+      const duplicate = userData.presets.some((p) =>
+        p.name === baseName && p.folder === item.folderName && p.type === type &&
+        sameFile(item.fullPath, toAbs(p.assetPath)));
+      if (duplicate) {
+        skipped++;
+        return;
+      }
+
+      const destDir = folderDir(item.folderName);
+      const dest = copyUnique(item.fullPath, destDir, item.fileName);
+      const destBase = dest.slice(0, -path.extname(dest).length);
+      sidecars(item.fullPath).forEach((p) => fs.copyFileSync(p, destBase + path.extname(p)));
+      const rel = toRel(dest);
+      userData.presets.push({
+        id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: baseName,
+        folder: item.folderName,
+        category: item.folderName,
+        type,
+        assetPath: rel,
+        previewPath: type === "mogrt" ? "" : rel,
+        source: "user"
+      });
+      added++;
+    });
+
+    writeJsonSafe(userManifestPath, userData);
+    selectedFolder = "ALL";
+    loadPresets();
+    setStatus(`${added} preset diimpor, ${skipped} duplikat dilewati.`);
+  } catch (e) {
+    setStatus(`Gagal impor: ${e.message}`);
+  }
+});
+
+=== FILE: D:\APP Versions\nugrahave\client\core.js ===
+const csInterface = new CSInterface();
+const fs = require("fs");
+const path = require("path");
+const { execFile } = require("child_process");
+
+const extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
+const builtInManifestPath = path.join(extRoot, "presets", "built-in", "manifest.json");
+const legacyDir = path.join(extRoot, "presets", "user");
+// Data pengguna di luar folder ekstensi: %APPDATA%\Nugrahave
+const dataDir = path.join(csInterface.getSystemPath(SystemPath.USER_DATA), "Nugrahave");
+const userManifestPath = path.join(dataDir, "manifest.json");
+const userAssetsDir = path.join(dataDir, "assets");
+
+const tabPresetsEl = document.getElementById("tabPresets");
+const tabEffectsEl = document.getElementById("tabEffects");
+const panelPresetsEl = document.getElementById("panelPresets");
+const panelEffectsEl = document.getElementById("panelEffects");
+const refreshBtnEl = document.getElementById("refreshBtn");
+
+const folderNavEl = document.getElementById("folderNav");
+const activeFolderTitleEl = document.getElementById("activeFolderTitle");
+const activeFolderCountEl = document.getElementById("activeFolderCount");
+const presetListEl = document.getElementById("presetList");
+const searchInputEl = document.getElementById("searchInput");
+const importBtnEl = document.getElementById("importBtn");
+const statusBarEl = document.getElementById("statusBar");
+
+let allPresets = [];
+let selectedFolder = "ALL";
+let lastSignature = "";
+let isSyncing = false;
+let openComponents = new Set(["Templates (MOGRT)"]);
+let openSubGroups = new Set();
+
+const ALLOWED_EXT = new Set([".mogrt", ".mp4", ".mov"]);
+
+function setStatus(msg) {
+  statusBarEl.textContent = msg;
+}
+
+function switchTab(name) {
+  const isPresets = name === "presets";
+  tabPresetsEl.classList.toggle("active", isPresets);
+  tabEffectsEl.classList.toggle("active", !isPresets);
+  panelPresetsEl.classList.toggle("active", isPresets);
+  panelEffectsEl.classList.toggle("active", !isPresets);
+  if (!isPresets) {
+    lastSignature = "";
+    syncSelectedClipEffects(true);
+  }
+}
+
+tabPresetsEl.addEventListener("click", () => switchTab("presets"));
+tabEffectsEl.addEventListener("click", () => switchTab("effects"));
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function writeJsonSafe(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
+  fs.renameSync(tmp, filePath);
+}
+
+function evalHost(script) {
+  return new Promise((resolve) => {
+    csInterface.evalScript(script, (res) => {
+      try {
+        resolve(JSON.parse(res));
+      } catch (_) {
+        resolve({ ok: false, raw: res, error: res || "Respons JSX tidak valid." });
+      }
+    });
+  });
+}
+
+function pickFolderNativeExplorer() {
+  return new Promise((resolve) => {
+    const psCmd = [
+      "$code = @'",
+      "using System;",
+      "using System.Runtime.InteropServices;",
+      "public class WinExplorerFolderPicker {",
+      "  [ComImport, Guid(\"DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7\")] private class FileOpenDialog {}",
+      "  [ComImport, Guid(\"42f85136-db7e-439c-85f1-e4075d135fc8\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]",
+      "  private interface IFileDialog {",
+      "    [PreserveSig] int Show(IntPtr parent);",
+      "    void SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);",
+      "    void SetFileTypeIndex(uint iFileType);",
+      "    void GetFileTypeIndex(out uint piFileType);",
+      "    void Advise(IntPtr pfde, out uint pdwCookie);",
+      "    void Unadvise(uint dwCookie);",
+      "    void SetOptions(uint fos);",
+      "    void GetOptions(out uint pfos);",
+      "    void SetDefaultFolder(IntPtr psi);",
+      "    void SetFolder(IntPtr psi);",
+      "    void GetFolder(out IntPtr ppsi);",
+      "    void GetCurrentSelection(out IntPtr ppsi);",
+      "    void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);",
+      "    void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);",
+      "    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);",
+      "    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);",
+      "    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);",
+      "    void GetResult(out IntPtr ppsi);",
+      "  }",
+      "  [ComImport, Guid(\"43826d1e-e718-42ee-bc55-a1e261c37bfe\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]",
+      "  private interface IShellItem {",
+      "    void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);",
+      "    void GetParent(out IShellItem ppsi);",
+      "    void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);",
+      "  }",
+      "  public static string Pick(string title) {",
+      "    IFileDialog dlg = (IFileDialog)new FileOpenDialog();",
+      "    uint opts; dlg.GetOptions(out opts);",
+      "    dlg.SetOptions(opts | 0x00000020u | 0x00000800u);",
+      "    dlg.SetTitle(title);",
+      "    dlg.SetOkButtonLabel(\"Pilih folder\");",
+      "    int hr = dlg.Show(IntPtr.Zero);",
+      "    if (hr != 0) return \"\";",
+      "    IntPtr pItem; dlg.GetResult(out pItem);",
+      "    IShellItem item = (IShellItem)Marshal.GetObjectForIUnknown(pItem);",
+      "    string path; item.GetDisplayName(0x80058000u, out path);",
+      "    return path ?? \"\";",
+      "  }",
+      "}",
+      "'@",
+      "Add-Type -TypeDefinition $code -Language CSharp;",
+      "$p = [WinExplorerFolderPicker]::Pick('Pilih folder preset / MOGRT');",
+      "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;",
+      "Write-Output $p;"
+    ].join("\n");
+
+    execFile(
+      "powershell",
+      ["-NoProfile", "-STA", "-NonInteractive", "-Command", psCmd],
+      { windowsHide: true },
+      async (err, stdout) => {
+        const pickedPath = (stdout || "").trim();
+        if (pickedPath) {
+          resolve({ ok: true, path: pickedPath, name: path.basename(pickedPath) });
+          return;
+        }
+        if (!err) {
+          // Dialog berjalan normal dan hasilnya kosong = pengguna menekan Batal
+          resolve({ ok: false, cancelled: true });
+          return;
+        }
+        const fallback = await evalHost("nugrahavePickFolder()");
+        resolve(fallback);
+      }
+    );
+  });
+}
+
+function escapeJsString(str) {
+  return String(str).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+=== FILE: D:\APP Versions\nugrahave\client\CSInterface.js ===
+/**************************************************************************************************
+*
+* ADOBE SYSTEMS INCORPORATED
+* Copyright 2013 Adobe Systems Incorporated
+* All Rights Reserved.
+*
+* NOTICE:  Adobe permits you to use, modify, and distribute this file in accordance with the
+* terms of the Adobe license agreement accompanying it.  If you have received this file from a
+* source other than Adobe, then your use, modification, or distribution of it requires the prior
+* written permission of Adobe.
+*
+**************************************************************************************************/
+
+/** CSInterface - v5.2.0 */
+
+/**
+ * Stores constants for the window types supported by the CSXS infrastructure.
+ */
+function CSXSWindowType()
+{
+};
+
+/** Constant for the CSXS window type Panel. */
+CSXSWindowType._PANEL = "Panel";
+
+/** Constant for the CSXS window type Modeless. */
+CSXSWindowType._MODELESS = "Modeless";
+
+/** Constant for the CSXS window type ModalDialog. */
+CSXSWindowType._MODAL_DIALOG = "ModalDialog";
+
+/** EvalScript error message */
+EvalScript_ErrMessage = "EvalScript error.";
+
+/**
+ * @class Version
+ * Defines a version number with major, minor, micro, and special
+ * components. The major, minor and micro values are numeric; the special
+ * value can be any string.
+ *
+ * @param major   The major version component, a positive integer up to nine digits long.
+ * @param minor   The minor version component, a positive integer up to nine digits long.
+ * @param micro   The micro version component, a positive integer up to nine digits long.
+ * @param special The special version component, an arbitrary string.
+ *
+ * @return A new \c Version object.
+ */
+function Version(major, minor, micro, special)
+{
+    this.major = major;
+    this.minor = minor;
+    this.micro = micro;
+    this.special = special;
+};
+
+/**
+ * The maximum value allowed for a numeric version component.
+ * This reflects the maximum value allowed in PlugPlug and the manifest schema.
+ */
+Version.MAX_NUM = 999999999;
+
+/**
+ * @class VersionBound
+ * Defines a boundary for a version range, which associates a \c Version object
+ * with a flag for whether it is an inclusive or exclusive boundary.
+ *
+ * @param version   The \c #Version object.
+ * @param inclusive True if this boundary is inclusive, false if it is exclusive.
+ *
+ * @return A new \c VersionBound object.
+ */
+function VersionBound(version, inclusive)
+{
+    this.version = version;
+    this.inclusive = inclusive;
+};
+
+/**
+ * @class VersionRange
+ * Defines a range of versions using a lower boundary and optional upper boundary.
+ *
+ * @param lowerBound The \c #VersionBound object.
+ * @param upperBound The \c #VersionBound object, or null for a range with no upper boundary.
+ *
+ * @return A new \c VersionRange object.
+ */
+function VersionRange(lowerBound, upperBound)
+{
+    this.lowerBound = lowerBound;
+    this.upperBound = upperBound;
+};
+
+/**
+ * @class Runtime
+ * Represents a runtime related to the CEP infrastructure.
+ * Extensions can declare dependencies on particular
+ * CEP runtime versions in the extension manifest.
+ *
+ * @param name    The runtime name.
+ * @param version A \c #VersionRange object that defines a range of valid versions.
+ *
+ * @return A new \c Runtime object.
+ */
+function Runtime(name, versionRange)
+{
+    this.name = name;
+    this.versionRange = versionRange;
+};
+
+/**
+* @class Extension
+* Encapsulates a CEP-based extension to an Adobe application.
+*
+* @param id              The unique identifier of this extension.
+* @param name            The localizable display name of this extension.
+* @param mainPath        The path of the "index.html" file.
+* @param basePath        The base path of this extension.
+* @param windowType          The window type of the main window of this extension.
+                 Valid values are defined by \c #CSXSWindowType.
+* @param width           The default width in pixels of the main window of this extension.
+* @param height          The default height in pixels of the main window of this extension.
+* @param minWidth        The minimum width in pixels of the main window of this extension.
+* @param minHeight       The minimum height in pixels of the main window of this extension.
+* @param maxWidth        The maximum width in pixels of the main window of this extension.
+* @param maxHeight       The maximum height in pixels of the main window of this extension.
+* @param defaultExtensionDataXml The extension data contained in the default \c ExtensionDispatchInfo section of the extension manifest.
+* @param specialExtensionDataXml The extension data contained in the application-specific \c ExtensionDispatchInfo section of the extension manifest.
+* @param requiredRuntimeList     An array of \c Runtime objects for runtimes required by this extension.
+* @param isAutoVisible       True if this extension is visible on loading.
+* @param isPluginExtension   True if this extension has been deployed in the Plugins folder of the host application.
+*
+* @return A new \c Extension object.
+*/
+function Extension(id, name, mainPath, basePath, windowType, width, height, minWidth, minHeight, maxWidth, maxHeight,
+                   defaultExtensionDataXml, specialExtensionDataXml, requiredRuntimeList, isAutoVisible, isPluginExtension)
+{
+    this.id = id;
+    this.name = name;
+    this.mainPath = mainPath;
+    this.basePath = basePath;
+    this.windowType = windowType;
+    this.width = width;
+    this.height = height;
+    this.minWidth = minWidth;
+    this.minHeight = minHeight;
+    this.maxWidth = maxWidth;
+    this.maxHeight = maxHeight;
+    this.defaultExtensionDataXml = defaultExtensionDataXml;
+    this.specialExtensionDataXml = specialExtensionDataXml;
+    this.requiredRuntimeList = requiredRuntimeList;
+    this.isAutoVisible = isAutoVisible;
+    this.isPluginExtension = isPluginExtension;
+};
+
+/**
+ * @class CSEvent
+ * A standard JavaScript event, the base class for CEP events.
+ *
+ * @param type        The name of the event type.
+ * @param scope       The scope of event, can be "GLOBAL" or "APPLICATION".
+ * @param appId       The unique identifier of the application that generated the event.
+ * @param extensionId     The unique identifier of the extension that generated the event.
+ *
+ * @return A new \c CSEvent object
+ */
+function CSEvent(type, scope, appId, extensionId)
+{
+    this.type = type;
+    this.scope = scope;
+    this.appId = appId;
+    this.extensionId = extensionId;
+};
+
+/** Event-specific data. */
+CSEvent.prototype.data = "";
+
+/**
+ * @class SystemPath
+ * Stores operating-system-specific location constants for use in the
+ * \c #CSInterface.getSystemPath() method.
+ * @return A new \c SystemPath object.
+ */
+function SystemPath()
+{
+};
+
+/** The path to user data.  */
+SystemPath.USER_DATA = "userData";
+
+/** The path to common files for Adobe applications.  */
+SystemPath.COMMON_FILES = "commonFiles";
+
+/** The path to the user's default document folder.  */
+SystemPath.MY_DOCUMENTS = "myDocuments";
+
+/** @deprecated. Use \c #SystemPath.Extension.  */
+SystemPath.APPLICATION = "application";
+
+/** The path to current extension.  */
+SystemPath.EXTENSION = "extension";
+
+/** The path to hosting application's executable.  */
+SystemPath.HOST_APPLICATION = "hostApplication";
+
+/**
+ * @class ColorType
+ * Stores color-type constants.
+ */
+function ColorType()
+{
+};
+
+/** RGB color type. */
+ColorType.RGB = "rgb";
+
+/** Gradient color type. */
+ColorType.GRADIENT = "gradient";
+
+/** Null color type. */
+ColorType.NONE = "none";
+
+/**
+ * @class RGBColor
+ * Stores an RGB color with red, green, blue, and alpha values.
+ * All values are in the range [0.0 to 255.0]. Invalid numeric values are
+ * converted to numbers within this range.
+ *
+ * @param red   The red value, in the range [0.0 to 255.0].
+ * @param green The green value, in the range [0.0 to 255.0].
+ * @param blue  The blue value, in the range [0.0 to 255.0].
+ * @param alpha The alpha (transparency) value, in the range [0.0 to 255.0].
+ *      The default, 255.0, means that the color is fully opaque.
+ *
+ * @return A new RGBColor object.
+ */
+function RGBColor(red, green, blue, alpha)
+{
+    this.red = red;
+    this.green = green;
+    this.blue = blue;
+    this.alpha = alpha;
+};
+
+/**
+ * @class Direction
+ * A point value  in which the y component is 0 and the x component
+ * is positive or negative for a right or left direction,
+ * or the x component is 0 and the y component is positive or negative for
+ * an up or down direction.
+ *
+ * @param x     The horizontal component of the point.
+ * @param y     The vertical component of the point.
+ *
+ * @return A new \c Direction object.
+ */
+function Direction(x, y)
+{
+    this.x = x;
+    this.y = y;
+};
+
+/**
+ * @class GradientStop
+ * Stores gradient stop information.
+ *
+ * @param offset   The offset of the gradient stop, in the range [0.0 to 1.0].
+ * @param rgbColor The color of the gradient at this point, an \c #RGBColor object.
+ *
+ * @return GradientStop object.
+ */
+function GradientStop(offset, rgbColor)
+{
+    this.offset = offset;
+    this.rgbColor = rgbColor;
+};
+
+/**
+ * @class GradientColor
+ * Stores gradient color information.
+ *
+ * @param type          The gradient type, must be "linear".
+ * @param direction     A \c #Direction object for the direction of the gradient
+                (up, down, right, or left).
+ * @param numStops          The number of stops in the gradient.
+ * @param gradientStopList  An array of \c #GradientStop objects.
+ *
+ * @return A new \c GradientColor object.
+ */
+function GradientColor(type, direction, numStops, arrGradientStop)
+{
+    this.type = type;
+    this.direction = direction;
+    this.numStops = numStops;
+    this.arrGradientStop = arrGradientStop;
+};
+
+/**
+ * @class UIColor
+ * Stores color information, including the type, anti-alias level, and specific color
+ * values in a color object of an appropriate type.
+ *
+ * @param type          The color type, 1 for "rgb" and 2 for "gradient".
+                The supplied color object must correspond to this type.
+ * @param antialiasLevel    The anti-alias level constant.
+ * @param color         A \c #RGBColor or \c #GradientColor object containing specific color information.
+ *
+ * @return A new \c UIColor object.
+ */
+function UIColor(type, antialiasLevel, color)
+{
+    this.type = type;
+    this.antialiasLevel = antialiasLevel;
+    this.color = color;
+};
+
+/**
+ * @class AppSkinInfo
+ * Stores window-skin properties, such as color and font. All color parameter values are \c #UIColor objects except that systemHighlightColor is \c #RGBColor object.
+ *
+ * @param baseFontFamily        The base font family of the application.
+ * @param baseFontSize          The base font size of the application.
+ * @param appBarBackgroundColor     The application bar background color.
+ * @param panelBackgroundColor      The background color of the extension panel.
+ * @param appBarBackgroundColorSRGB     The application bar background color, as sRGB.
+ * @param panelBackgroundColorSRGB      The background color of the extension panel, as sRGB.
+ * @param systemHighlightColor          The operating-system highlight color, as sRGB.
+ *
+ * @return AppSkinInfo object.
+ */
+function AppSkinInfo(baseFontFamily, baseFontSize, appBarBackgroundColor, panelBackgroundColor, appBarBackgroundColorSRGB, panelBackgroundColorSRGB, systemHighlightColor)
+{
+    this.baseFontFamily = baseFontFamily;
+    this.baseFontSize = baseFontSize;
+    this.appBarBackgroundColor = appBarBackgroundColor;
+    this.panelBackgroundColor = panelBackgroundColor;
+    this.appBarBackgroundColorSRGB = appBarBackgroundColorSRGB;
+    this.panelBackgroundColorSRGB = panelBackgroundColorSRGB;
+    this.systemHighlightColor = systemHighlightColor;
+};
+
+/**
+ * @class HostEnvironment
+ * Stores information about the environment in which the extension is loaded.
+ *
+ * @param appName   The application's name.
+ * @param appVersion    The application's version.
+ * @param appLocale The application's current license locale.
+ * @param appUILocale   The application's current UI locale.
+ * @param appId     The application's unique identifier.
+ * @param isAppOnline  True if the application is currently online.
+ * @param appSkinInfo   An \c #AppSkinInfo object containing the application's default color and font styles.
+ *
+ * @return A new \c HostEnvironment object.
+ */
+function HostEnvironment(appName, appVersion, appLocale, appUILocale, appId, isAppOnline, appSkinInfo)
+{
+    this.appName = appName;
+    this.appVersion = appVersion;
+    this.appLocale = appLocale;
+    this.appUILocale = appUILocale;
+    this.appId = appId;
+    this.isAppOnline = isAppOnline;
+    this.appSkinInfo = appSkinInfo;
+};
+
+/**
+ * @class HostCapabilities
+ * Stores information about the host capabilities.
+ *
+ * @param EXTENDED_PANEL_MENU True if the application supports panel menu.
+ * @param EXTENDED_PANEL_ICONS True if the application supports panel icon.
+ * @param DELEGATE_APE_ENGINE True if the application supports delegated APE engine.
+ * @param SUPPORT_HTML_EXTENSIONS True if the application supports HTML extensions.
+ * @param DISABLE_FLASH_EXTENSIONS True if the application disables FLASH extensions.
+ *
+ * @return A new \c HostCapabilities object.
+ */
+function HostCapabilities(EXTENDED_PANEL_MENU, EXTENDED_PANEL_ICONS, DELEGATE_APE_ENGINE, SUPPORT_HTML_EXTENSIONS, DISABLE_FLASH_EXTENSIONS)
+{
+    this.EXTENDED_PANEL_MENU = EXTENDED_PANEL_MENU;
+    this.EXTENDED_PANEL_ICONS = EXTENDED_PANEL_ICONS;
+    this.DELEGATE_APE_ENGINE = DELEGATE_APE_ENGINE;
+    this.SUPPORT_HTML_EXTENSIONS = SUPPORT_HTML_EXTENSIONS;
+	this.DISABLE_FLASH_EXTENSIONS = DISABLE_FLASH_EXTENSIONS; // Since 5.0.0
+};
+
+/**
+ * @class ApiVersion
+ * Stores current api version.
+ *
+ * Since 4.2.0
+ *
+ * @param major  The major version
+ * @param minor  The minor version.
+ * @param micro  The micro version.
+ *
+ * @return ApiVersion object.
+ */
+function ApiVersion(major, minor, micro)
+{
+    this.major = major;
+    this.minor = minor;
+    this.micro = micro;
+};
+
+/**
+ * @class MenuItemStatus
+ * Stores flyout menu item status
+ *
+ * Since 5.2.0
+ *
+ * @param menuItemLabel  The menu item label.
+ * @param enabled  		 True if user wants to enable the menu item.
+ * @param checked  		 True if user wants to check the menu item.
+ *
+ * @return MenuItemStatus object.
+ */
+function MenuItemStatus(menuItemLabel, enabled, checked)
+{
+	this.menuItemLabel = menuItemLabel;
+	this.enabled = enabled;
+	this.checked = checked;
+};
+
+/**
+ * @class ContextMenuItemStatus
+ * Stores the status of the context menu item.
+ *
+ * Since 5.2.0
+ *
+ * @param menuItemID     The menu item id.
+ * @param enabled  		 True if user wants to enable the menu item.
+ * @param checked  		 True if user wants to check the menu item.
+ *
+ * @return MenuItemStatus object.
+ */
+function ContextMenuItemStatus(menuItemID, enabled, checked)
+{
+	this.menuItemID = menuItemID;
+	this.enabled = enabled;
+	this.checked = checked;
+};
+//------------------------------ CSInterface ----------------------------------
+
+/**
+ * @class CSInterface
+ * This is the entry point to the CEP extensibility infrastructure.
+ * Instantiate this object and use it to:
+ * <ul>
+ * <li>Access information about the host application in which an extension is running</li>
+ * <li>Launch an extension</li>
+ * <li>Register interest in event notifications, and dispatch events</li>
+ * </ul>
+ *
+ * @return A new \c CSInterface object
+ */
+function CSInterface()
+{
+};
+
+/**
+ * User can add this event listener to handle native application theme color changes.
+ * Callback function gives extensions ability to fine-tune their theme color after the
+ * global theme color has been changed.
+ * The callback function should be like below:
+ *
+ * @example
+ * // event is a CSEvent object, but user can ignore it.
+ * function OnAppThemeColorChanged(event)
+ * {
+ *    // Should get a latest HostEnvironment object from application.
+ *    var skinInfo = JSON.parse(window.__adobe_cep__.getHostEnvironment()).appSkinInfo;
+ *    // Gets the style information such as color info from the skinInfo,
+ *    // and redraw all UI controls of your extension according to the style info.
+ * }
+ */
+CSInterface.THEME_COLOR_CHANGED_EVENT = "com.adobe.csxs.events.ThemeColorChanged";
+
+/** The host environment data object. */
+CSInterface.prototype.hostEnvironment = JSON.parse(window.__adobe_cep__.getHostEnvironment());
+
+/** Retrieves information about the host environment in which the
+ *  extension is currently running.
+ *
+ *   @return A \c #HostEnvironment object.
+ */
+CSInterface.prototype.getHostEnvironment = function()
+{
+    this.hostEnvironment = JSON.parse(window.__adobe_cep__.getHostEnvironment());
+    return this.hostEnvironment;
+};
+
+/** Closes this extension. */
+CSInterface.prototype.closeExtension = function()
+{
+    window.__adobe_cep__.closeExtension();
+};
+
+/**
+ * Retrieves a path for which a constant is defined in the system.
+ *
+ * @param pathType The path-type constant defined in \c #SystemPath ,
+ *
+ * @return The platform-specific system path string.
+ */
+CSInterface.prototype.getSystemPath = function(pathType)
+{
+    var path = decodeURI(window.__adobe_cep__.getSystemPath(pathType));
+    var OSVersion = this.getOSInformation();
+    if (OSVersion.indexOf("Windows") >= 0)
+    {
+      path = path.replace("file:///", "");
+    }
+    else if (OSVersion.indexOf("Mac") >= 0)
+    {
+      path = path.replace("file://", "");
+    }
+    return path;
+};
+
+/**
+ * Evaluates a JavaScript script, which can use the JavaScript DOM
+ * of the host application.
+ *
+ * @param script    The JavaScript script.
+ * @param callback  Optional. A callback function that receives the result of execution.
+ *          If execution fails, the callback function receives the error message \c EvalScript_ErrMessage.
+ */
+CSInterface.prototype.evalScript = function(script, callback)
+{
+    if(callback == null || callback == undefined)
+    {
+        callback = function(result){};
+    }
+    window.__adobe_cep__.evalScript(script, callback);
+};
+
+/**
+ * Retrieves the unique identifier of the application.
+ * in which the extension is currently running.
+ *
+ * @return The unique ID string.
+ */
+CSInterface.prototype.getApplicationID = function()
+{
+    var appId = this.hostEnvironment.appId;
+    return appId;
+};
+
+/**
+ * Retrieves host capability information for the application
+ * in which the extension is currently running.
+ *
+ * @return A \c #HostCapabilities object.
+ */
+CSInterface.prototype.getHostCapabilities = function()
+{
+    var hostCapabilities = JSON.parse(window.__adobe_cep__.getHostCapabilities() );
+    return hostCapabilities;
+};
+
+/**
+ * Triggers a CEP event programmatically. Yoy can use it to dispatch
+ * an event of a predefined type, or of a type you have defined.
+ *
+ * @param event A \c CSEvent object.
+ */
+CSInterface.prototype.dispatchEvent = function(event)
+{
+    if (typeof event.data == "object")
+    {
+        event.data = JSON.stringify(event.data);
+    }
+
+    window.__adobe_cep__.dispatchEvent(event);
+};
+
+/**
+ * Registers an interest in a CEP event of a particular type, and
+ * assigns an event handler.
+ * The event infrastructure notifies your extension when events of this type occur,
+ * passing the event object to the registered handler function.
+ *
+ * @param type     The name of the event type of interest.
+ * @param listener The JavaScript handler function or method.
+ * @param obj      Optional, the object containing the handler method, if any.
+ *         Default is null.
+ */
+CSInterface.prototype.addEventListener = function(type, listener, obj)
+{
+    window.__adobe_cep__.addEventListener(type, listener, obj);
+};
+
+/**
+ * Removes a registered event listener.
+ *
+ * @param type      The name of the event type of interest.
+ * @param listener  The JavaScript handler function or method that was registered.
+ * @param obj       Optional, the object containing the handler method, if any.
+ *          Default is null.
+ */
+CSInterface.prototype.removeEventListener = function(type, listener, obj)
+{
+    window.__adobe_cep__.removeEventListener(type, listener, obj);
+};
+
+/**
+ * Loads and launches another extension, or activates the extension if it is already loaded.
+ *
+ * @param extensionId       The extension's unique identifier.
+ * @param startupParams     Not currently used, pass "".
+ *
+ * @example
+ * To launch the extension "help" with ID "HLP" from this extension, call:
+ * <code>requestOpenExtension("HLP", ""); </code>
+ *
+ */
+CSInterface.prototype.requestOpenExtension = function(extensionId, params)
+{
+    window.__adobe_cep__.requestOpenExtension(extensionId, params);
+};
+
+/**
+ * Retrieves the list of extensions currently loaded in the current host application.
+ * The extension list is initialized once, and remains the same during the lifetime
+ * of the CEP session.
+ *
+ * @param extensionIds  Optional, an array of unique identifiers for extensions of interest.
+ *          If omitted, retrieves data for all extensions.
+ *
+ * @return Zero or more \c #Extension objects.
+ */
+CSInterface.prototype.getExtensions = function(extensionIds)
+{
+    var extensionIdsStr = JSON.stringify(extensionIds);
+    var extensionsStr = window.__adobe_cep__.getExtensions(extensionIdsStr);
+
+    var extensions = JSON.parse(extensionsStr);
+    return extensions;
+};
+
+/**
+ * Retrieves network-related preferences.
+ *
+ * @return A JavaScript object containing network preferences.
+ */
+CSInterface.prototype.getNetworkPreferences = function()
+{
+    var result = window.__adobe_cep__.getNetworkPreferences();
+    var networkPre = JSON.parse(result);
+
+    return networkPre;
+};
+
+/**
+ * Initializes the resource bundle for this extension with property values
+ * for the current application and locale.
+ * To support multiple locales, you must define a property file for each locale,
+ * containing keyed display-string values for that locale.
+ * See localization documentation for Extension Builder and related products.
+ *
+ * Keys can be in the
+ * form <code>key.value="localized string"</code>, for use in HTML text elements.
+ * For example, in this input element, the localized \c key.value string is displayed
+ * instead of the empty \c value string:
+ *
+ * <code><input type="submit" value="" data-locale="key"/></code>
+ *
+ * @return An object containing the resource bundle information.
+ */
+CSInterface.prototype.initResourceBundle = function()
+{
+    var resourceBundle = JSON.parse(window.__adobe_cep__.initResourceBundle());
+    var resElms = document.querySelectorAll('[data-locale]');
+    for (var n = 0; n < resElms.length; n++)
+    {
+       var resEl = resElms[n];
+       // Get the resource key from the element.
+       var resKey = resEl.getAttribute('data-locale');
+       if (resKey)
+       {
+           // Get all the resources that start with the key.
+           for (var key in resourceBundle)
+           {
+               if (key.indexOf(resKey) == 0)
+               {
+                   var resValue = resourceBundle[key];
+                   if (key.length == resKey.length)
+                   {
+                        resEl.innerHTML = resValue;
+                   }
+                   else if ('.' == key.charAt(resKey.length))
+                   {
+                        var attrKey = key.substring(resKey.length + 1);
+                        resEl[attrKey] = resValue;
+                   }
+               }
+           }
+       }
+    }
+    return resourceBundle;
+};
+
+/**
+ * Writes installation information to a file.
+ *
+ * @return The file path.
+ */
+CSInterface.prototype.dumpInstallationInfo = function()
+{
+    return window.__adobe_cep__.dumpInstallationInfo();
+};
+
+/**
+ * Retrieves version information for the current Operating System,
+ * See http://www.useragentstring.com/pages/Chrome/ for Chrome \c navigator.userAgent values.
+ *
+ * @return A string containing the OS version, or "unknown Operation System".
+ * If user customizes the User Agent by setting CEF command parameter "--user-agent", only
+ * "Mac OS X" or "Windows" will be returned. 
+ */
+CSInterface.prototype.getOSInformation = function()
+{
+    var userAgent = navigator.userAgent;
+
+    if ((navigator.platform == "Win32") || (navigator.platform == "Windows"))
+    {
+        var winVersion = "Windows";
+        var winBit = "";
+        if (userAgent.indexOf("Windows") > -1)
+        {
+            if (userAgent.indexOf("Windows NT 5.0") > -1)
+            {
+                winVersion = "Windows 2000 ";
+            }
+            else if (userAgent.indexOf("Windows NT 5.1") > -1)
+            {
+                winVersion = "Windows XP ";
+            }
+            else if (userAgent.indexOf("Windows NT 5.2") > -1)
+            {
+                winVersion = "Windows Server 2003 ";
+            }
+            else if (userAgent.indexOf("Windows NT 6.0") > -1)
+            {
+                winVersion = "Windows Vista ";
+            }
+            else if (userAgent.indexOf("Windows NT 6.1") > -1)
+            {
+                winVersion = "Windows 7 ";
+            }
+            else if (userAgent.indexOf("Windows NT 6.2") > -1)
+            {
+                winVersion = "Windows 8 ";
+            }
+
+            if (userAgent.indexOf("WOW64") > -1)
+            {
+                winBit = "64-bit";
+            }
+            else
+            {
+                winBit = "32-bit";			
+            }
+        }
+
+        return winVersion + winBit;
+    }
+    else if ((navigator.platform == "MacIntel") || (navigator.platform == "Macintosh"))
+    {        
+        var result = "Mac OS X";
+        var agentStr = new String();
+        agentStr = userAgent;
+        if (agentStr.indexOf("Mac OS X") > -1)
+        {
+            var verLength = agentStr.indexOf(")") - agentStr.indexOf("Mac OS X");
+            var verStr = agentStr.substr(agentStr.indexOf("Mac OS X"), verLength);
+            result = verStr.replace("_", ".");
+            result = result.replace("_", ".");        
+        }
+
+        return result;        
+    }
+
+    return "Unknown Operation System";
+};
+
+/**
+ * Opens a page in the default system browser.
+ *
+ * Since 4.2.0
+ *
+ * @param url  The URL of the page/file to open, or the email address.
+ * Must use HTTP/HTTPS/file/mailto protocol. For example:
+ *   "http://www.adobe.com"
+ *   "https://github.com"
+ *   "file:///C:/log.txt"
+ *   "mailto:test@adobe.com"
+ *
+ * @return One of these error codes:\n
+ *      <ul>\n
+ *          <li>NO_ERROR - 0</li>\n
+ *          <li>ERR_UNKNOWN - 1</li>\n
+ *          <li>ERR_INVALID_PARAMS - 2</li>\n
+ *          <li>ERR_INVALID_URL - 201</li>\n
+ *      </ul>\n
+ */
+CSInterface.prototype.openURLInDefaultBrowser = function(url)
+{
+    return cep.util.openURLInDefaultBrowser(url);
+};
+
+/**
+ * Retrieves extension ID.
+ *
+ * Since 4.2.0
+ *
+ * @return extension ID.
+ */
+CSInterface.prototype.getExtensionID = function()
+{
+     return window.__adobe_cep__.getExtensionId();
+};
+
+/**
+ * Retrieves the scale factor of screen. 
+ * On Windows platform, the value of scale factor might be different from operating system's scale factor,
+ * since host application may use its self-defined scale factor.
+ *
+ * Since 4.2.0
+ *
+ * @return One of the following integer.
+ *      <ul>\n
+ *          <li>-1 means fail to get scale factor or this API has not been available on Windows yet</li>\n
+ *          <li>1 means normal screen</li>\n
+ *          <li>2 means HiDPI screen</li>\n
+ *      </ul>\n
+ */
+CSInterface.prototype.getScaleFactor = function()
+{
+    return window.__adobe_cep__.getScaleFactor();
+};
+
+/**
+ * Set a handler to detect any changes of scale factor. This only works on Mac.
+ *
+ * Since 4.2.0
+ *
+ * @param handler   The function to be called when scale factor is changed.
+ *
+ */
+CSInterface.prototype.setScaleFactorChangedHandler = function(handler)
+{
+    window.__adobe_cep__.setScaleFactorChangedHandler(handler);
+};
+
+/**
+ * Retrieves current API version.
+ *
+ * Since 4.2.0
+ *
+ * @return ApiVersion object.
+ *
+ */
+CSInterface.prototype.getCurrentApiVersion = function()
+{
+    var apiVersion = JSON.parse(window.__adobe_cep__.getCurrentApiVersion());
+    return apiVersion;
+};
+
+/**
+ * Set panel flyout menu by an XML.
+ *
+ * Since 5.2.0
+ *
+ * If user wants to be noticed when clicking an menu item, user needs to register "com.adobe.csxs.events.flyoutMenuClicked" Event by calling AddEventListener.
+ * When an menu item is clicked, the event callback function will be called. 
+ * The "data" attribute of event is an object which contains "menuId" and "menuName" attributes. 
+ *
+ * @param menu     A XML string which describes menu structure.
+ * An example menu XML:
+ * <Menu>
+ *   <MenuItem Id="menuItemId1" Label="TestExample1" Enabled="true" Checked="false"/>
+ *   <MenuItem Label="TestExample2">
+ *     <MenuItem Label="TestExample2-1" >
+ *       <MenuItem Label="TestExample2-1-1" Enabled="false" Checked="true"/>
+ *     </MenuItem>
+ *     <MenuItem Label="TestExample2-2" Enabled="true" Checked="true"/>
+ *   </MenuItem>
+ *   <MenuItem Label="---" />
+ *   <MenuItem Label="TestExample3" Enabled="false" Checked="false"/>
+ * </Menu>
+ *
+ */
+CSInterface.prototype.setPanelFlyoutMenu = function(menu)
+{
+    if ("string" != typeof menu)
+    {
+        return;	
+    }
+
+	window.__adobe_cep__.invokeSync("setPanelFlyoutMenu", menu);
+};
+
+/**
+ * Updates a menu item in the extension window's flyout menu, by setting the enabled
+ * and selection status.
+ *  
+ * Since 5.2.0
+ *
+ * @param menuItemLabel	The menu item label. 
+ * @param enabled		True to enable the item, false to disable it (gray it out).
+ * @param checked		True to select the item, false to deselect it.
+ *
+ * @return false when the host application does not support this functionality (HostCapabilities.EXTENDED_PANEL_MENU is false). 
+ *         Fails silently if menu label is invalid.
+ *
+ * @see HostCapabilities.EXTENDED_PANEL_MENU
+ */
+CSInterface.prototype.updatePanelMenuItem = function(menuItemLabel, enabled, checked)
+{
+	var ret = false;
+	if (this.getHostCapabilities().EXTENDED_PANEL_MENU) 
+	{
+		var itemStatus = new MenuItemStatus(menuItemLabel, enabled, checked);
+		ret = window.__adobe_cep__.invokeSync("updatePanelMenuItem", JSON.stringify(itemStatus));
+	}
+	return ret;
+};
+
+
+/**
+ * Set context menu by XML string.
+ *
+ * Since 5.2.0
+ *
+ * There are a number of conventions used to communicate what type of menu item to create and how it should be handled.
+ * - an item without menu ID or menu name is disabled and is not shown.
+ * - if the item name is "---" (three hyphens) then it is treated as a separator. The menu ID in this case will always be NULL.
+ * - Checkable attribute takes precedence over Checked attribute.
+ * - a PNG icon. For optimal display results please supply a 16 x 16px icon as larger dimensions will increase the size of the menu item. 
+     The Chrome extension contextMenus API was taken as a reference. 
+     https://developer.chrome.com/extensions/contextMenus
+ * - the items with icons and checkable items cannot coexist on the same menu level. The former take precedences over the latter.
+ *
+ * @param menu      A XML string which describes menu structure.
+ * @param callback  The callback function which is called when a menu item is clicked. The only parameter is the returned ID of clicked menu item.
+ *
+ * An example menu XML:
+ * <Menu>
+ *   <MenuItem Id="menuItemId1" Label="TestExample1" Enabled="true" Checkable="true" Checked="false" Icon="./image/small_16X16.png"/>
+ *   <MenuItem Id="menuItemId2" Label="TestExample2">
+ *     <MenuItem Id="menuItemId2-1" Label="TestExample2-1" >
+ *       <MenuItem Id="menuItemId2-1-1" Label="TestExample2-1-1" Enabled="false" Checkable="true" Checked="true"/>
+ *     </MenuItem>
+ *     <MenuItem Id="menuItemId2-2" Label="TestExample2-2" Enabled="true" Checkable="true" Checked="true"/>
+ *   </MenuItem>
+ *   <MenuItem Label="---" />
+ *   <MenuItem Id="menuItemId3" Label="TestExample3" Enabled="false" Checkable="true" Checked="false"/>
+ * </Menu>
+ */
+CSInterface.prototype.setContextMenu = function(menu, callback)
+{
+    if ("string" != typeof menu)
+    {
+        return;
+    }
+    
+	window.__adobe_cep__.invokeAsync("setContextMenu", menu, callback);
+};
+
+/**
+ * Set context menu by JSON string.
+ *
+ * Since 6.0.0
+ *
+ * There are a number of conventions used to communicate what type of menu item to create and how it should be handled.
+ * - an item without menu ID or menu name is disabled and is not shown.
+ * - if the item label is "---" (three hyphens) then it is treated as a separator. The menu ID in this case will always be NULL.
+ * - Checkable attribute takes precedence over Checked attribute.
+ * - a PNG icon. For optimal display results please supply a 16 x 16px icon as larger dimensions will increase the size of the menu item. 
+     The Chrome extension contextMenus API was taken as a reference.
+ * - the items with icons and checkable items cannot coexist on the same menu level. The former take precedences over the latter.
+     https://developer.chrome.com/extensions/contextMenus
+ *
+ * @param menu      A JSON string which describes menu structure.
+ * @param callback  The callback function which is called when a menu item is clicked. The only parameter is the returned ID of clicked menu item.
+ *
+ * An example menu JSON:
+ *
+ * { 
+ *      "menu": [
+ *          {
+ *              "id": "menuItemId1",
+ *              "label": "testExample1",
+ *              "enabled": true,
+ *              "checkable": true,
+ *              "checked": false,
+ *              "icon": "./image/small_16X16.png"
+ *          },
+ *          {
+ *              "id": "menuItemId2",
+ *              "label": "testExample2",
+ *              "menu": [
+ *                  {
+ *                      "id": "menuItemId2-1",
+ *                      "label": "testExample2-1",
+ *                      "menu": [
+ *                          {
+ *                              "id": "menuItemId2-1-1",
+ *                              "label": "testExample2-1-1",
+ *                              "enabled": false,
+ *                              "checkable": true,
+ *                              "checked": true
+ *                          }
+ *                      ]
+ *                  },
+ *                  {
+ *                      "id": "menuItemId2-2",
+ *                      "label": "testExample2-2",
+ *                      "enabled": true,
+ *                      "checkable": true,
+ *                      "checked": true
+                    }
+ *              ]
+ *          },
+ *          {
+ *              "label": "---"
+ *          },
+ *          {
+ *              "id": "menuItemId3",
+ *              "label": "testExample3",
+ *              "enabled": false,
+ *              "checkable": true,
+ *              "checked": false
+ *          }
+ *      ]
+ *  }
+ *
+ */
+CSInterface.prototype.setContextMenuByJSON = function(menu, callback)
+{
+    if ("string" != typeof menu)
+    {
+        return;	
+    }
+    
+	window.__adobe_cep__.invokeAsync("setContextMenuByJSON", menu, callback);
+};
+
+/**
+ * Updates a context menu item by setting the enabled and selection status.
+ *  
+ * Since 5.2.0
+ *
+ * @param menuItemID	The menu item ID. 
+ * @param enabled		True to enable the item, false to disable it (gray it out).
+ * @param checked		True to select the item, false to deselect it.
+ */
+CSInterface.prototype.updateContextMenuItem = function(menuItemID, enabled, checked)
+{
+	var itemStatus = new ContextMenuItemStatus(menuItemID, enabled, checked);
+	ret = window.__adobe_cep__.invokeSync("updateContextMenuItem", JSON.stringify(itemStatus));
+};
+
+/**
+ * Get the visibility status of an extension window. 
+ *  
+ * Since 6.0.0
+ *
+ * @return true if the extension window is visible; false if the extension window is hidden.
+ */
+CSInterface.prototype.isWindowVisible = function()
+{
+	return window.__adobe_cep__.invokeSync("isWindowVisible", "");
+};
+
+/**
+ * Resize extension's content to the specified dimensions.
+ * 1. Works with modal and modeless extensions in all Adobe products.
+ * 2. Extension's manifest min/max size constraints apply and take precedence. 
+ * 3. For panel extensions
+ *    3.1 This works in all Adobe products except:
+ *        * Premiere Pro
+ *        * Prelude
+ *        * After Effects
+ *    3.2 When the panel is in certain states (especially when being docked),
+ *        it will not change to the desired dimensions even when the
+ *        specified size satisfies min/max constraints.
+ *
+ * Since 6.0.0
+ *
+ * @param width  The new width
+ * @param height The new height
+ */
+CSInterface.prototype.resizeContent = function(width, height)
+{
+    window.__adobe_cep__.resizeContent(width, height);
+};
+
+=== FILE: D:\APP Versions\nugrahave\client\dragdrop.js ===
+// Seret-lepas bawaan Premiere menimpa klip di titik lepas, jadi harus diaktifkan sendiri
+const dragToggleEl = document.getElementById("dragToggle");
+try {
+  dragToggleEl.checked = localStorage.getItem("dragEnabled") !== "0";
+} catch (_) {}
+dragToggleEl.addEventListener("change", () => {
+  try {
+    localStorage.setItem("dragEnabled", dragToggleEl.checked ? "1" : "0");
+  } catch (_) {}
+  renderSidebarAndGrid();
+  setStatus(dragToggleEl.checked
+    ? "Seret aktif. Lepas hanya di area Timeline yang kosong."
+    : "Seret nonaktif. Klik dua kali atau + Add untuk memasang di playhead.");
+});
+
+// Gambar penanda bernama unik; Premiere menjatuhkannya tepat di posisi kursor
+function createMarker(preset) {
+  const marker = `__nugrahave_drop_${Date.now()}`;
+  const file = path.join(dataDir, "drop", `${marker}.png`);
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 360;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#1c5fa8";
+  ctx.fillRect(0, 0, 640, 360);
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 32px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(preset.name, 320, 190);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
+  return { marker, file };
+}
+
+async function replaceMarker(preset, marker) {
+  const payload = escapeJsString(JSON.stringify({
+    marker,
+    assetPath: preset.assetPath,
+    duration: mogrtInfo(preset.assetPath).duration
+  }));
+  let res = null;
+  // Premiere butuh sesaat untuk menaruh penanda di timeline
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    res = await evalHost(`nugrahaveReplaceMarker('${payload}')`);
+    if (!res || !res.notFound) break;
+  }
+  if (res && res.notFound) {
+    return setStatus("Penanda tidak ditemukan di Timeline. Jika ada klip __nugrahave_drop, tekan Ctrl+Z.");
+  }
+  setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang."}`);
+}
+
+function makeDraggable(el, preset) {
+  const isMogrt = preset.type === "mogrt";
+  let marker = "";
+  el.draggable = dragToggleEl.checked;
+  el.addEventListener("dragstart", (e) => {
+    if (busy || !fs.existsSync(preset.assetPath)) {
+      e.preventDefault();
+      return;
+    }
+    closeMenu();
+    let file = preset.assetPath;
+    if (isMogrt) {
+      try {
+        ({ marker, file } = createMarker(preset));
+      } catch (err) {
+        e.preventDefault();
+        setStatus(`Gagal menyiapkan seret: ${err.message}`);
+        return;
+      }
+      csInterface.evalScript("nugrahaveSnapshot()", () => {});
+    }
+    // Label kecil di samping kursor, agar track tujuan tidak tertutup kartu
+    const tag = document.createElement("div");
+    tag.className = "drag-tag";
+    tag.textContent = preset.name;
+    document.body.appendChild(tag);
+    e.dataTransfer.setDragImage(tag, -12, -4);
+    setTimeout(() => tag.remove(), 0);
+    e.dataTransfer.setData("com.adobe.cep.dnd.file.0", file);
+    e.dataTransfer.effectAllowed = "copy";
+    setStatus(`Lepas ${preset.name} di Timeline...`);
+  });
+  el.addEventListener("dragend", (e) => {
+    if (isMogrt) replaceMarker(preset, marker);
+    else if (e.dataTransfer.dropEffect === "none") setStatus("Seret dibatalkan.");
+    else setStatus(`${preset.name} dijatuhkan ke Premiere.`);
+  });
+}
+
+async function applyPreset(preset) {
+  if (busy) return;
+  setStatus(`Menerapkan ${preset.name}...`);
+  const duration = preset.type === "mogrt" ? mogrtInfo(preset.assetPath).duration : 0;
+  const payload = escapeJsString(JSON.stringify({ assetPath: preset.assetPath, duration }));
+  const res = await evalHost(`nugrahaveApplyPreset('${payload}')`);
+  setStatus(res && res.ok ? res.message : `Error: ${(res && res.error) || "Gagal memasang preset."}`);
+}
+
+=== FILE: D:\APP Versions\nugrahave\client\editor.js ===
+function rgbToHex(r, g, b) {
+  const toHex = (n) => Math.max(0, Math.min(255, Number(n) || 0)).toString(16).padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function hexToRgb(hex) {
+  const clean = hex.replace("#", "");
+  return {
+    r: parseInt(clean.slice(0, 2), 16) || 0,
+    g: parseInt(clean.slice(2, 4), 16) || 0,
+    b: parseInt(clean.slice(4, 6), 16) || 0
+  };
+}
+
+async function pushPropertyValue(compIndex, propIndex, kind, value, field) {
+  const payload = escapeJsString(JSON.stringify({
+    componentIndex: compIndex,
+    propertyIndex: propIndex,
+    kind,
+    value,
+    field
+  }));
+  const res = await evalHost(`nugrahaveSetEffectProperty('${payload}')`);
+  if (!res || !res.ok) setStatus(`Gagal update: ${(res && res.error) || "Error"}`);
+}
+
+function buildPropertyRow(compIndex, prop) {
+  const row = document.createElement("div");
+  row.className = "prop-row" + (prop.kind === "mogrt_text" ? " stacked" : "");
+
+  const label = document.createElement("div");
+  label.className = "prop-label";
+  label.title = prop.rawName || prop.displayName;
+  label.textContent = prop.displayName;
+
+  const control = document.createElement("div");
+  control.className = "prop-control";
+
+  const resetBtn = document.createElement("button");
+  resetBtn.className = "btn-reset";
+  resetBtn.textContent = "↺";
+  resetBtn.title = "Reset ke nilai awal";
+
+  const initialValue = JSON.parse(JSON.stringify(prop.value));
+
+  if (prop.kind === "media") {
+    const zone = document.createElement("div");
+    zone.className = "media-drop";
+    zone.textContent = "Klik atau jatuhkan file untuk diimpor, lalu seret dari Project ke slot di Properties";
+    const send = async (file) => {
+      const payload = escapeJsString(JSON.stringify({ path: file }));
+      const res = await evalHost(`nugrahaveImportMedia('${payload}')`);
+      if (res && res.cancelled) return;
+      setStatus(res && res.ok
+        ? `${res.name} ada di bin Nugrahave Media. Seret ke slot ${prop.displayName} di Properties.`
+        : `Error: ${(res && res.error) || "Impor gagal."}`);
+    };
+    zone.addEventListener("click", () => send(""));
+    zone.addEventListener("dragover", (e) => e.preventDefault());
+    zone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (file && file.path) send(file.path);
+      else setStatus("Hanya file dari File Explorer yang bisa dijatuhkan di sini.");
+    });
+    control.appendChild(zone);
+    resetBtn.style.visibility = "hidden";
+  } else if (prop.kind === "mogrt_text") {
+    const card = document.createElement("div");
+    card.className = "mogrt-text-card";
+    const ta = document.createElement("textarea");
+    ta.value = String(prop.value || "");
+    ta.placeholder = "Your Text Here...";
+    ta.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text"));
+    card.appendChild(ta);
+
+    const metaBar = document.createElement("div");
+    metaBar.className = "mogrt-meta-bar";
+
+    const fontInp = document.createElement("input");
+    fontInp.type = "text";
+    fontInp.className = "mogrt-font-input";
+    fontInp.value = prop.font || "";
+    fontInp.placeholder = "Font Family";
+    fontInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", fontInp.value, "font"));
+
+    const sizeWrap = document.createElement("div");
+    sizeWrap.className = "mogrt-size-wrap";
+    const sizeInp = document.createElement("input");
+    sizeInp.type = "number";
+    sizeInp.step = "1";
+    sizeInp.value = prop.fontSize !== null && !Number.isNaN(prop.fontSize) ? String(round2(prop.fontSize)) : "";
+    sizeInp.placeholder = "Size";
+    sizeInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
+    const pxTag = document.createElement("span");
+    pxTag.className = "hex-tag";
+    pxTag.textContent = "px";
+    sizeWrap.appendChild(sizeInp);
+    sizeWrap.appendChild(pxTag);
+
+    const styleToggles = document.createElement("div");
+    styleToggles.className = "mogrt-style-toggles";
+    const toggles = [];
+    const makeToggle = (text, title, activeInit, fieldName) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "style-toggle-btn" + (activeInit ? " active" : "");
+      btn.textContent = text;
+      btn.title = title;
+      btn.addEventListener("click", () => {
+        const next = !btn.classList.contains("active");
+        btn.classList.toggle("active", next);
+        pushPropertyValue(compIndex, prop.index, "mogrt_text", next, fieldName);
+      });
+      toggles.push({ btn, initial: activeInit, fieldName });
+      return btn;
+    };
+    styleToggles.appendChild(makeToggle("B", "Bold", Boolean(prop.bold), "bold"));
+    styleToggles.appendChild(makeToggle("I", "Italic", Boolean(prop.italic), "italic"));
+    styleToggles.appendChild(makeToggle("TT", "All Caps", Boolean(prop.allCaps), "allCaps"));
+    styleToggles.appendChild(makeToggle("Tt", "Small Caps", Boolean(prop.smallCaps), "smallCaps"));
+
+    metaBar.appendChild(fontInp);
+    metaBar.appendChild(sizeWrap);
+    metaBar.appendChild(styleToggles);
+    card.appendChild(metaBar);
+
+    resetBtn.addEventListener("click", () => {
+      ta.value = String(initialValue || "");
+      pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text");
+      const push = (value, field) => pushPropertyValue(compIndex, prop.index, "mogrt_text", value, field);
+      if (prop.font) {
+        fontInp.value = prop.font;
+        push(prop.font, "font");
+      }
+      if (Number(prop.fontSize) > 0) {
+        sizeInp.value = String(round2(prop.fontSize));
+        push(Number(prop.fontSize), "fontSize");
+      }
+      toggles.forEach(({ btn, initial, fieldName }) => {
+        if (btn.classList.contains("active") === initial) return;
+        btn.classList.toggle("active", initial);
+        push(initial, fieldName);
+      });
+    });
+    control.appendChild(card);
+  } else if (prop.kind === "boolean") {
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = Boolean(prop.value);
+    cb.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "boolean", cb.checked));
+    resetBtn.addEventListener("click", () => { cb.checked = Boolean(initialValue); pushPropertyValue(compIndex, prop.index, "boolean", cb.checked); });
+    control.appendChild(cb);
+  } else if (prop.kind === "number") {
+    const valRounded = round2(prop.value);
+    const range = document.createElement("input");
+    range.type = "range";
+    const isOpacity = prop.displayName.toLowerCase().includes("opacity");
+    range.min = String(Math.min(isOpacity ? 0 : -100, valRounded));
+    range.max = String(Math.max(isOpacity ? 100 : 400, valRounded));
+    range.step = "0.5";
+    range.value = String(valRounded);
+
+    const num = document.createElement("input");
+    num.type = "number";
+    num.step = "0.5";
+    num.value = String(valRounded);
+
+    const applyNum = (v) => {
+      const parsed = round2(v);
+      if (Number.isNaN(parsed)) return;
+      range.value = String(parsed);
+      num.value = String(parsed);
+      pushPropertyValue(compIndex, prop.index, "number", parsed);
+    };
+
+    range.addEventListener("input", () => { num.value = range.value; });
+    range.addEventListener("change", () => applyNum(range.value));
+    num.addEventListener("change", () => applyNum(num.value));
+    resetBtn.addEventListener("click", () => applyNum(initialValue));
+    control.appendChild(range);
+    control.appendChild(num);
+  } else if (prop.kind === "color") {
+    const hex = rgbToHex(prop.value.r, prop.value.g, prop.value.b);
+    const picker = document.createElement("input");
+    picker.type = "color";
+    picker.value = hex;
+    const hexTag = document.createElement("span");
+    hexTag.className = "hex-tag";
+    hexTag.textContent = hex.toUpperCase();
+    picker.addEventListener("change", () => {
+      hexTag.textContent = picker.value.toUpperCase();
+      pushPropertyValue(compIndex, prop.index, "color", hexToRgb(picker.value));
+    });
+    resetBtn.addEventListener("click", () => {
+      const initHex = rgbToHex(initialValue.r, initialValue.g, initialValue.b);
+      picker.value = initHex;
+      hexTag.textContent = initHex.toUpperCase();
+      pushPropertyValue(compIndex, prop.index, "color", initialValue);
+    });
+    control.appendChild(picker);
+    control.appendChild(hexTag);
+  } else if (prop.kind === "point2d" || (prop.kind === "array" && prop.value.length === 2)) {
+    const group = document.createElement("div");
+    group.className = "vec-group";
+    const xInp = document.createElement("input");
+    xInp.type = "number"; xInp.step = "0.01"; xInp.value = String(round2(prop.value[0]));
+    const yInp = document.createElement("input");
+    yInp.type = "number"; yInp.step = "0.01"; yInp.value = String(round2(prop.value[1]));
+    const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [round2(xInp.value), round2(yInp.value)]);
+    xInp.addEventListener("change", sendVec);
+    yInp.addEventListener("change", sendVec);
+    resetBtn.addEventListener("click", () => {
+      xInp.value = String(round2(initialValue[0]));
+      yInp.value = String(round2(initialValue[1]));
+      sendVec();
+    });
+    group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "X" }));
+    group.appendChild(xInp);
+    group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "Y" }));
+    group.appendChild(yInp);
+    control.appendChild(group);
+  } else {
+    const txt = document.createElement("input");
+    txt.type = "text";
+    txt.style.width = "100%";
+    txt.value = typeof prop.value === "object" ? JSON.stringify(prop.value) : String(prop.value);
+    txt.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "string", txt.value));
+    resetBtn.addEventListener("click", () => { txt.value = String(initialValue); pushPropertyValue(compIndex, prop.index, "string", txt.value); });
+    control.appendChild(txt);
+  }
+
+  row.appendChild(label);
+  row.appendChild(control);
+  row.appendChild(resetBtn);
+  return row;
+}
+
+function renderEffectsData(res) {
+  const labelEl = document.getElementById("selectedClipLabel");
+  const indicatorEl = document.getElementById("syncIndicator");
+  const containerEl = document.getElementById("effectsContainer");
+
+  if (!res || !res.ok) {
+    labelEl.textContent = (res && res.error) || "Gagal sinkronisasi.";
+    indicatorEl.textContent = "Error";
+    return;
+  }
+  if (!res.clipName) {
+    labelEl.textContent = "Belum ada klip dipilih";
+    indicatorEl.textContent = "Idle";
+    containerEl.innerHTML = "";
+    return;
+  }
+
+  labelEl.textContent = "Clip: " + res.clipName + (res.isMogrt ? "  ·  MOGRT" : "");
+  indicatorEl.textContent = "Synced";
+  containerEl.innerHTML = "";
+
+  const comps = res.components || [];
+  // Urutkan agar Templates (MOGRT) selalu berada di paling atas seperti panel Properties
+  const sortedComps = [
+    ...comps.filter((c) => c.isGraphicComp),
+    ...comps.filter((c) => !c.isGraphicComp)
+  ];
+
+  sortedComps.forEach((comp) => {
+    const visibleProps = comp.properties || [];
+    if (!visibleProps.length) return;
+
+    const card = document.createElement("div");
+    const isOpen = openComponents.has(comp.displayName) || comp.isGraphicComp;
+    card.className = "comp-card" + (isOpen ? " open" : "");
+
+    const summary = document.createElement("button");
+    summary.className = "comp-summary";
+    summary.innerHTML = `<span><span class="comp-chevron">${isOpen ? "▾" : "▸"}</span>${esc(comp.displayName)}</span><span class="muted">${visibleProps.length}</span>`;
+    summary.addEventListener("click", () => {
+      const nextOpen = !card.classList.contains("open");
+      if (nextOpen) openComponents.add(comp.displayName);
+      else openComponents.delete(comp.displayName);
+      card.classList.toggle("open", nextOpen);
+      summary.querySelector(".comp-chevron").textContent = nextOpen ? "▾" : "▸";
+    });
+
+    const body = document.createElement("div");
+    body.className = "comp-body";
+
+    const subGroups = new Map();
+    visibleProps.forEach((prop) => {
+      const g = prop.groupName || "General";
+      if (!subGroups.has(g)) subGroups.set(g, []);
+      subGroups.get(g).push(prop);
+    });
+
+    if (subGroups.size > 1 || (subGroups.size === 1 && !subGroups.has("General"))) {
+      subGroups.forEach((items, groupName) => {
+        const sgKey = `${comp.displayName}::${groupName}`;
+        const sgOpen = openSubGroups.has(sgKey) || (comp.isGraphicComp && openSubGroups.size === 0);
+        const sg = document.createElement("div");
+        sg.className = "mogrt-subgroup" + (sgOpen ? " open" : "");
+
+        const headerBtn = document.createElement("button");
+        headerBtn.className = "mogrt-subgroup-header";
+        headerBtn.innerHTML = `<span><span class="comp-chevron">${sgOpen ? "▾" : "▸"}</span>${esc(groupName)}</span><span class="muted">${items.length}</span>`;
+        headerBtn.addEventListener("click", () => {
+          const next = !sg.classList.contains("open");
+          if (next) openSubGroups.add(sgKey);
+          else openSubGroups.delete(sgKey);
+          sg.classList.toggle("open", next);
+          headerBtn.querySelector(".comp-chevron").textContent = next ? "▾" : "▸";
+        });
+
+        const sgBody = document.createElement("div");
+        sgBody.className = "mogrt-subgroup-body";
+        items.forEach((prop) => sgBody.appendChild(buildPropertyRow(comp.index, prop)));
+
+        sg.appendChild(headerBtn);
+        sg.appendChild(sgBody);
+        body.appendChild(sg);
+      });
+    } else {
+      visibleProps.forEach((prop) => body.appendChild(buildPropertyRow(comp.index, prop)));
+    }
+
+    card.appendChild(summary);
+    card.appendChild(body);
+    containerEl.appendChild(card);
+  });
+}
+
+async function syncSelectedClipEffects(force = false) {
+  if (isSyncing) return;
+  isSyncing = true;
+  try {
+    if (!force) {
+      const sig = await new Promise((resolve) => {
+        csInterface.evalScript("nugrahaveGetSelectionSignature()", (r) => resolve(r || ""));
+      });
+      if (sig === lastSignature) return;
+      lastSignature = sig;
+    }
+
+    const res = await evalHost("nugrahaveGetSelectedEffects()");
+    if (!res || !res.ok) lastSignature = "";
+    renderEffectsData(res);
+  } finally {
+    isSyncing = false;
+  }
+}
+
+=== FILE: D:\APP Versions\nugrahave\client\index.html ===
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nugrahave</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="tabs" role="tablist">
+      <button id="tabPresets" class="tab active" role="tab" aria-selected="true">Browse</button>
+      <button id="tabEffects" class="tab" role="tab" aria-selected="false">Edit</button>
+    </div>
+    <div class="topbar-actions">
+      <button id="importBtn" class="btn btn-primary">+ Import Folder</button>
+    </div>
+  </header>
+
+  <section id="panelPresets" class="panel active">
+    <div class="composer-split">
+      <aside class="sidebar">
+        <div class="search-wrap">
+          <input id="searchInput" type="search" placeholder="Cari preset..." />
+        </div>
+        <nav id="folderNav" class="folder-nav"></nav>
+      </aside>
+      <main class="preview-pane">
+        <div class="pane-header">
+          <span id="activeFolderTitle" class="pane-title">All Presets</span>
+          <input id="sizeInput" type="range" min="130" max="360" value="190" title="Ukuran pratinjau" />
+          <label class="drag-option" title="Eksperimental: Premiere dapat menimpa klip di titik lepas"><input id="dragToggle" type="checkbox" /> Seret</label>
+          <span id="activeFolderCount" class="pane-count">0 items</span>
+        </div>
+        <div id="presetList" class="preset-grid"></div>
+      </main>
+    </div>
+  </section>
+
+  <section id="panelEffects" class="panel">
+    <div class="adobe-prop-header">
+      <div class="adobe-clip-info">
+        <span id="selectedClipLabel" class="adobe-clip-name">Belum ada klip dipilih</span>
+        <span id="syncIndicator" class="adobe-sync-badge">Idle</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button id="refreshBtn" class="btn btn-ghost">Sync</button>
+      </div>
+    </div>
+    <div id="effectsContainer" class="adobe-prop-scroll"></div>
+  </section>
+
+  <footer id="statusBar" class="statusbar">Siap.</footer>
+
+  <script src="./CSInterface.js"></script>
+  <script src="./core.js"></script>
+  <script src="./library.js"></script>
+  <script src="./preview.js"></script>
+  <script src="./dragdrop.js"></script>
+  <script src="./browser.js"></script>
+  <script src="./editor.js"></script>
+  <script src="./main.js"></script>
+</body>
+</html>
+
+=== FILE: D:\APP Versions\nugrahave\client\library.js ===
+function walkDirRecursive(dir, rootFolderName, outList) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (_) {
+    return;
+  }
+  for (const ent of entries) {
+    const fullPath = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      walkDirRecursive(fullPath, `${rootFolderName}/${ent.name}`, outList);
+    } else {
+      const ext = path.extname(ent.name).toLowerCase();
+      if (ALLOWED_EXT.has(ext)) {
+        outList.push({ fullPath, fileName: ent.name, folderName: rootFolderName, ext });
+      }
+    }
+  }
+}
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+// Semua path di manifest disimpan relatif terhadap dataDir, dengan pemisah "/"
+const toRel = (full) => path.relative(dataDir, full).split(path.sep).join("/");
+const toAbs = (rel) => (rel ? path.resolve(dataDir, rel) : "");
+
+function sameFile(a, b) {
+  try {
+    return fs.statSync(a).size === fs.statSync(b).size && fs.readFileSync(a).equals(fs.readFileSync(b));
+  } catch (_) {
+    return false;
+  }
+}
+
+// Salin tanpa menimpa file lain yang isinya berbeda
+function copyUnique(src, destDir, fileName) {
+  fs.mkdirSync(destDir, { recursive: true });
+  const ext = path.extname(fileName);
+  const base = path.basename(fileName, ext);
+  let dest = path.join(destDir, fileName);
+  for (let n = 2; fs.existsSync(dest); n++) {
+    if (sameFile(src, dest)) return dest;
+    dest = path.join(destDir, `${base} (${n})${ext}`);
+  }
+  fs.copyFileSync(src, dest);
+  return dest;
+}
+
+function readUserData() {
+  if (!fs.existsSync(userManifestPath)) return { presets: [], removed: [], labels: {} };
+  // Manifest rusak: lempar error, jangan sampai tertimpa daftar kosong
+  const data = JSON.parse(fs.readFileSync(userManifestPath, "utf8"));
+  data.presets = data.presets || [];
+  data.removed = data.removed || [];
+  data.labels = data.labels || {};
+  return data;
+}
+
+// Pindahkan preset dari folder ekstensi (format lama, path absolut) ke dataDir
+function migrateLegacy() {
+  const legacy = readJsonSafe(path.join(legacyDir, "manifest.json"), { presets: [] }).presets || [];
+  const data = readUserData();
+  const known = new Set([...data.presets.map((p) => p.id), ...data.removed]);
+  let changed = false;
+
+  const locate = (stored) => {
+    if (!stored) return "";
+    const parts = String(stored).replace(/\\/g, "/").split("presets/user/");
+    const local = parts.length > 1 ? path.join(legacyDir, parts.pop()) : "";
+    if (local && fs.existsSync(local)) return local;
+    return fs.existsSync(stored) ? stored : "";
+  };
+
+  legacy.forEach((p) => {
+    if (known.has(p.id)) return;
+    const src = locate(p.assetPath);
+    if (!src || !ALLOWED_EXT.has(path.extname(src).toLowerCase())) return;
+    const folder = String(p.folder || p.category || "User");
+    const dest = copyUnique(src, path.join(userAssetsDir, safeName(folder)), path.basename(src));
+    data.presets.push({ ...p, assetPath: toRel(dest), previewPath: p.previewPath ? toRel(dest) : "" });
+    changed = true;
+  });
+
+  if (changed) writeJsonSafe(userManifestPath, data);
+}
+
+function safeName(name) {
+  const clean = String(name).replace(/[<>:"/\\|?*]/g, "_");
+  return /^\.*$/.test(clean) ? "_" : clean;
+}
+
+function loadPresets() {
+  try {
+    migrateLegacy();
+    const builtIn = readJsonSafe(builtInManifestPath, { presets: [] }).presets || [];
+    const data = readUserData();
+    labels = data.labels;
+    previewLocation = data.previewLocation || "library";
+    const user = data.presets.map((p) => ({
+      ...p,
+      assetPath: toAbs(p.assetPath),
+      previewPath: toAbs(p.previewPath)
+    }));
+    allPresets = [...builtIn, ...user]
+      .filter((p) => p.assetPath && ALLOWED_EXT.has(path.extname(p.assetPath).toLowerCase()))
+      .map((p) => ({ ...p, folder: p.folder || p.category || "User" }));
+  } catch (e) {
+    setStatus(`Gagal memuat preset: ${e.message}`);
+  }
+  renderSidebarAndGrid();
+}
+
+function updateData(change) {
+  const data = readUserData();
+  change(data);
+  writeJsonSafe(userManifestPath, data);
+  loadPresets();
+}
+
+function closeMenu() {
+  if (menuEl) menuEl.remove();
+  menuEl = null;
+}
+
+function showInExplorer(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  execFile(process.platform === "darwin" ? "open" : "explorer", [dir]);
+}
+
+function removeFolder(folder) {
+  if (!window.confirm(`Hapus folder "${folder}" dari library? Salinan file di Nugrahave ikut dihapus, file sumber asli tidak.`)) return;
+  updateData((data) => {
+    const gone = data.presets.filter((p) => inside({ folder: p.folder || p.category || "User" }, folder));
+    data.presets = data.presets.filter((p) => !gone.includes(p));
+    const kept = new Set(data.presets.map((p) => toAbs(p.assetPath)));
+    gone.forEach((p) => {
+      data.removed.push(p.id);
+      const file = toAbs(p.assetPath);
+      if (!kept.has(file) && file.startsWith(userAssetsDir + path.sep)) {
+        try { fs.unlinkSync(file); } catch (_) {}
+      }
+    });
+    delete data.labels[folder];
+  });
+  selectedFolder = "ALL";
+  focusFolder = "";
+  renderSidebarAndGrid();
+  setStatus(`Folder "${folder}" dihapus.`);
+}
+
+async function renderPreviews(folder, onlyMissing) {
+  if (busy) return;
+  const list = allPresets.filter((p) => inside(p, folder) && p.type === "mogrt" &&
+    (!onlyMissing || !fs.existsSync(renderedPath(p))));
+  if (!list.length) {
+    setStatus("Tidak ada pratinjau yang perlu dirender.");
+    return;
+  }
+  if (!window.confirm(`Render ${list.length} pratinjau? Tiap preset dipasang sementara di sequence aktif lalu dihapus lagi. Disarankan memakai project kosong, dan jangan sentuh timeline selama proses.`)) return;
+  busy = true;
+  let done = 0;
+  let error = "";
+  for (const preset of list) {
+    setStatus(`Render ${done + 1}/${list.length}: ${preset.name}...`);
+    const output = renderedPath(preset);
+    fs.mkdirSync(path.dirname(output), { recursive: true });
+    const frames = Array.from({ length: FRAMES }, (_, i) =>
+      path.join(dataDir, "tmp", `frame_${String(i).padStart(2, "0")}.png`));
+    fs.mkdirSync(path.join(dataDir, "tmp"), { recursive: true });
+    const payload = escapeJsString(JSON.stringify({
+      assetPath: preset.assetPath,
+      duration: mogrtInfo(preset.assetPath).duration,
+      frames
+    }));
+    const res = await evalHost(`nugrahaveRenderPreview('${payload}')`);
+    try {
+      if (!res || !res.ok) throw new Error((res && res.error) || "Gagal merender.");
+      await buildSprite(frames, output);
+    } catch (e) {
+      error = e.message;
+      break;
+    } finally {
+      frames.forEach((f) => { try { fs.unlinkSync(f); } catch (_) {} });
+    }
+    done++;
+  }
+  busy = false;
+  renderSidebarAndGrid();
+  setStatus(error ? `Render berhenti (${done}/${list.length}): ${error}` : `${done} pratinjau dirender.`);
+}
+
+function openMenu(folder, x, y) {
+  closeMenu();
+  menuEl = document.createElement("div");
+  menuEl.className = "ctx-menu";
+  menuEl.addEventListener("click", (e) => e.stopPropagation());
+  const item = (text, action) => {
+    const btn = document.createElement("button");
+    btn.textContent = text;
+    btn.addEventListener("click", () => {
+      closeMenu();
+      try { action(); } catch (e) { setStatus(`Error: ${e.message}`); }
+    });
+    menuEl.appendChild(btn);
+  };
+  const first = allPresets.find((p) => inside(p, folder));
+  const setLocation = (value) => updateData((d) => { d.previewLocation = value; });
+  const mark = (value) => (previewLocation === value ? "✓ " : "\u2003");
+
+  item("Show in Explorer", () => showInExplorer(fs.existsSync(folderDir(folder)) ? folderDir(folder) : path.dirname(first.assetPath)));
+  item("Reload", () => { infoCache.clear(); loadPresets(); setStatus("Dimuat ulang."); });
+  item("Remove from User Library", () => removeFolder(folder));
+  item("Previews Location ▸", () => {
+    openMenu(folder, x, y);
+    menuEl.innerHTML = "";
+    item(`${mark("library")}Folder Nugrahave`, () => setLocation("library"));
+    item(`${mark("beside")}Di samping file preset`, () => setLocation("beside"));
+    item("Buka folder pratinjau", () => showInExplorer(previewLocation === "beside" ? path.dirname(first.assetPath) : previewsDir));
+  });
+  item("Render Missing Previews", () => renderPreviews(folder, true));
+  item("Re-render All Previews", () => renderPreviews(folder, false));
+  item(focusFolder ? "Unfocus Folder" : "Focus Folder", () => {
+    focusFolder = focusFolder ? "" : folder;
+    selectedFolder = folder;
+    renderSidebarAndGrid();
+  });
+
+  const row = document.createElement("div");
+  row.className = "label-row";
+  LABELS.forEach((color) => {
+    const dot = document.createElement("button");
+    dot.className = "label-dot" + ((labels[folder] || "") === color ? " active" : "");
+    dot.style.background = color || "transparent";
+    dot.textContent = color ? "" : "⊘";
+    dot.addEventListener("click", () => {
+      closeMenu();
+      updateData((d) => { d.labels[folder] = color; });
+    });
+    row.appendChild(dot);
+  });
+  menuEl.appendChild(row);
+  item("Clear all labels", () => updateData((d) => { d.labels = {}; }));
+
+  document.body.appendChild(menuEl);
+  menuEl.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menuEl.offsetWidth - 4))}px`;
+  menuEl.style.top = `${Math.max(4, Math.min(y, window.innerHeight - menuEl.offsetHeight - 4))}px`;
+}
+
+document.addEventListener("click", closeMenu);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+const expanded = new Set();
+const inside = (p, folder) => p.folder === folder || p.folder.startsWith(`${folder}/`);
+const folderDir = (folder) => path.join(userAssetsDir, ...folder.split("/").map(safeName));
+let cardById = new Map();
+
+function addTreeRow(depth, chevron, icon, name, count, onClick) {
+  const btn = document.createElement("button");
+  btn.className = "nav-item";
+  btn.style.paddingLeft = `${6 + depth * 14}px`;
+  btn.title = name;
+  btn.innerHTML = `<span class="nav-name"><span class="chev">${chevron}</span>${icon} ${esc(name)}</span><span class="nav-count">${count}</span>`;
+  btn.addEventListener("click", onClick);
+  folderNavEl.appendChild(btn);
+  return btn;
+}
+
+function renderTree(q) {
+  const visible = allPresets.filter((p) => !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q));
+  const folders = new Set();
+  visible.forEach((p) => {
+    const parts = p.folder.split("/");
+    parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join("/")));
+  });
+
+  folderNavEl.innerHTML = "";
+  const all = addTreeRow(0, "", "🗂", "All Presets", allPresets.length, () => {
+    selectedFolder = "ALL";
+    renderSidebarAndGrid();
+  });
+  if (selectedFolder === "ALL") all.className += " active";
+
+  const parentOf = (f) => f.split("/").slice(0, -1).join("/");
+  const walk = (parent, depth) => {
+    Array.from(folders).filter((f) => parentOf(f) === parent).sort().forEach((folder) => {
+      if (focusFolder && !(folder === focusFolder || folder.startsWith(`${focusFolder}/`) || focusFolder.startsWith(`${folder}/`))) return;
+      const open = Boolean(q) || expanded.has(folder);
+      const row = addTreeRow(depth, open ? "▾" : "▸", "📁", folder.split("/").pop(),
+        visible.filter((p) => inside(p, folder)).length, () => {
+          if (selectedFolder === folder && expanded.has(folder)) expanded.delete(folder);
+          else expanded.add(folder);
+          selectedFolder = folder;
+          renderSidebarAndGrid();
+        });
+      if (selectedFolder === folder) row.className += " active";
+      decorateFolder(row, folder);
+      if (!open) return;
+      walk(folder, depth + 1);
+      visible.filter((p) => p.folder === folder).forEach((p) => {
+        const file = addTreeRow(depth + 1, "", "📄", p.name, "", () => {
+          if (!inside(p, selectedFolder) && selectedFolder !== "ALL") {
+            selectedFolder = p.folder;
+            renderSidebarAndGrid();
+          }
+          const card = cardById.get(p.id);
+          if (!card) return;
+          cardById.forEach((c) => c.classList.remove("selected"));
+          card.classList.add("selected");
+          card.scrollIntoView({ block: "nearest" });
+        });
+        file.addEventListener("dblclick", () => applyPreset(p));
+        makeDraggable(file, p);
+      });
+    });
+  };
+  walk("", 0);
+}
+
+function decorateFolder(btn, id) {
+  if (labels[id] && LABELS.includes(labels[id])) btn.style.boxShadow = `inset 4px 0 0 ${labels[id]}`;
+  const more = document.createElement("span");
+  more.className = "nav-more";
+  more.textContent = "⋯";
+  const open = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openMenu(id, e.clientX, e.clientY);
+  };
+  more.addEventListener("click", open);
+  btn.addEventListener("contextmenu", open);
+  btn.appendChild(more);
+}
+
+=== FILE: D:\APP Versions\nugrahave\client\main.js ===
+if (refreshBtnEl) refreshBtnEl.addEventListener("click", () => { lastSignature = ""; syncSelectedClipEffects(true); });
+
+csInterface.addEventListener("com.adobe.csxs.events.PremiereSequenceSelectionChanged", () => syncSelectedClipEffects(true));
+csInterface.addEventListener("documentAfterActivate", () => syncSelectedClipEffects(true));
+setInterval(() => {
+  if (panelEffectsEl.classList.contains("active")) {
+    syncSelectedClipEffects(false);
+  }
+}, 700);
+
+let searchTimer = null;
+searchInputEl.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(renderSidebarAndGrid, 150);
+});
+
+const sizeEl = document.getElementById("sizeInput");
+const applySize = () => presetListEl.style.setProperty("--card-min", `${sizeEl.value}px`);
+try {
+  sizeEl.value = localStorage.getItem("cardSize") || sizeEl.value;
+} catch (_) {}
+applySize();
+sizeEl.addEventListener("input", () => {
+  applySize();
+  try {
+    localStorage.setItem("cardSize", sizeEl.value);
+  } catch (_) {}
+});
+
+loadPresets();
+
+=== FILE: D:\APP Versions\nugrahave\client\preview.js ===
+// Ambil satu file dari dalam MOGRT (zip); null jika tidak ada atau rusak
+function readZipEntry(file, name) {
+  try {
+    const buf = fs.readFileSync(file);
+    const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
+    let pos = buf.readUInt32LE(end + 16);
+    for (let i = 0; i < buf.readUInt16LE(end + 10); i++) {
+      const nameLen = buf.readUInt16LE(pos + 28);
+      if (buf.toString("utf8", pos + 46, pos + 46 + nameLen) === name) {
+        const local = buf.readUInt32LE(pos + 42);
+        const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+        const data = buf.slice(start, start + buf.readUInt32LE(pos + 20));
+        return buf.readUInt16LE(pos + 10) === 8 ? require("zlib").inflateRawSync(data) : data;
+      }
+      pos += 46 + nameLen + buf.readUInt16LE(pos + 30) + buf.readUInt16LE(pos + 32);
+    }
+  } catch (_) {}
+  return null;
+}
+
+const infoCache = new Map();
+
+// Durasi, teks contoh, dan thumbnail bawaan MOGRT
+function mogrtInfo(file) {
+  if (infoCache.has(file)) return infoCache.get(file);
+  const info = { duration: 0, texts: [], thumb: "" };
+  const definition = readZipEntry(file, "definition.json");
+  if (definition) {
+    try {
+      const parsed = JSON.parse(definition.toString("utf8").replace(/^\uFEFF/, ""), (k, v) => {
+        if (k === "duration" && v && v.scale) info.duration = Math.max(info.duration, v.value / v.scale);
+        if (k === "textEditValue" && typeof v === "string" && v.trim()) info.texts.push(v.trim());
+        return v;
+      });
+      const source = Object.values(parsed.sourceInfoLocalized || {})[0];
+      const d = source && source.duration;
+      if (d && d.scale) info.duration = d.value / d.scale;
+    } catch (_) {}
+  }
+  const png = readZipEntry(file, "thumb.png");
+  if (png) info.thumb = `data:image/png;base64,${png.toString("base64")}`;
+  infoCache.set(file, info);
+  return info;
+}
+
+const PREVIEW_EXT = [".gif", ".webm", ".png", ".jpg"];
+const fileUrl = (p) => require("url").pathToFileURL(p).href;
+
+// File pratinjau buatan sendiri: nama sama dengan preset, di folder yang sama
+function sidecars(assetPath) {
+  const base = assetPath.slice(0, -path.extname(assetPath).length);
+  return PREVIEW_EXT.map((ext) => base + ext).filter((p) => fs.existsSync(p));
+}
+
+// Thumbnail polos (hitam/transparan) tidak berguna sebagai pratinjau
+function isBlank(img) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 90;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 160, 90);
+  ctx.drawImage(img, 0, 0, 160, 90);
+  const px = ctx.getImageData(0, 0, 160, 90).data;
+  let min = 255;
+  let max = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const lum = (px[i] + px[i + 1] + px[i + 2]) / 3;
+    min = Math.min(min, lum);
+    max = Math.max(max, lum);
+  }
+  return max - min < 12;
+}
+
+function buildPreview(box, card, preset) {
+  const isMogrt = preset.type === "mogrt";
+  const info = isMogrt ? mogrtInfo(preset.assetPath) : { texts: [], thumb: "" };
+  const own = sidecars(preset.assetPath);
+  const rendered = renderedPath(preset);
+  if (fs.existsSync(rendered)) {
+    spritePreview(box, card, rendered, info.duration);
+    return;
+  }
+  const still = own.find((p) => /\.(png|jpg)$/i.test(p));
+  const motion = own.find((p) => /\.(gif|webm)$/i.test(p)) || (isMogrt ? "" : preset.assetPath);
+
+  const showText = () => {
+    box.insertAdjacentHTML("afterbegin",
+      `<span class="preview-text">${esc(info.texts.slice(0, 3).join("\n") || preset.name)}</span>`);
+  };
+
+  const src = still ? `${fileUrl(still)}?t=${fs.statSync(still).mtimeMs}` : info.thumb;
+  if (src) {
+    const img = document.createElement("img");
+    img.className = "preview-still";
+    img.onload = () => {
+      if (!still && isBlank(img)) {
+        img.remove();
+        showText();
+      }
+    };
+    img.src = src;
+    box.appendChild(img);
+  } else {
+    showText();
+  }
+
+  if (!motion) return;
+  let player = null;
+  card.addEventListener("mouseenter", () => {
+    const isGif = /\.gif$/i.test(motion);
+    player = document.createElement(isGif ? "img" : "video");
+    player.className = "preview-motion";
+    if (!isGif) {
+      player.muted = true;
+      player.loop = true;
+      player.autoplay = true;
+      player.onerror = () => player && player.remove();
+    }
+    player.src = fileUrl(motion);
+    box.insertBefore(player, box.querySelector(".add-overlay"));
+  });
+  card.addEventListener("mouseleave", () => {
+    if (player) player.remove();
+    player = null;
+  });
+}
+
+const LABELS = ["", "#c00d0d", "#e8c30a", "#14a32a", "#1db8ac", "#1c84f5", "#9a3fe8", "#e0408c"];
+const previewsDir = path.join(dataDir, "previews");
+let labels = {};
+let previewLocation = "library";
+let focusFolder = "";
+let busy = false;
+let menuEl = null;
+
+const renderedPath = (p) => previewLocation === "beside"
+  ? p.assetPath.slice(0, -path.extname(p.assetPath).length) + ".sprite.jpg"
+  : path.join(previewsDir, `${safeName(p.id)}.sprite.jpg`);
+const COLS = 6;
+const FRAMES = 24;
+
+const loadImage = (file) => new Promise((resolve, reject) => {
+  const img = new Image();
+  img.onload = () => resolve(img);
+  img.onerror = () => reject(new Error("Frame tidak bisa dibaca."));
+  img.src = `${fileUrl(file)}?t=${Date.now()}`;
+});
+
+// Gabungkan frame PNG menjadi satu gambar kecil, lalu hapus PNG-nya
+async function buildSprite(files, output) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320 * COLS;
+  canvas.height = 180 * (FRAMES / COLS);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (let i = 0; i < files.length; i++) {
+    const img = await loadImage(files[i]);
+    ctx.drawImage(img, (i % COLS) * 320, Math.floor(i / COLS) * 180, 320, 180);
+  }
+  const jpg = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+  fs.writeFileSync(output, Buffer.from(jpg, "base64"));
+}
+
+function spritePreview(box, card, file, duration) {
+  const view = document.createElement("div");
+  view.className = "preview-sprite";
+  view.style.backgroundImage = `url("${fileUrl(file)}?t=${fs.statSync(file).mtimeMs}")`;
+  const bar = document.createElement("div");
+  bar.className = "preview-progress";
+  const show = (i) => {
+    view.style.backgroundPosition = `${(i % COLS) * 100 / (COLS - 1)}% ${Math.floor(i / COLS) * 100 / (FRAMES / COLS - 1)}%`;
+    bar.style.width = `${((i + 1) / FRAMES) * 100}%`;
+  };
+  let timer = null;
+  let frame = FRAMES / 2;
+  const stop = () => { clearInterval(timer); timer = null; };
+  const play = () => {
+    stop();
+    timer = setInterval(() => {
+      if (!view.isConnected) return stop();
+      frame = (frame + 1) % FRAMES;
+      show(frame);
+    }, ((duration || 4) * 1000) / FRAMES);
+  };
+  card.addEventListener("mouseenter", () => { frame = 0; show(0); play(); });
+  card.addEventListener("mouseleave", () => { stop(); frame = FRAMES / 2; show(frame); });
+  // Geser kursor di bagian bawah pratinjau untuk scrub manual
+  box.addEventListener("mousemove", (e) => {
+    const r = box.getBoundingClientRect();
+    if (e.clientY < r.bottom - 18) {
+      if (!timer) play();
+      return;
+    }
+    stop();
+    frame = Math.max(0, Math.min(FRAMES - 1, Math.floor(((e.clientX - r.left) / r.width) * FRAMES)));
+    show(frame);
+  });
+  show(frame);
+  box.appendChild(view);
+  box.appendChild(bar);
+}
+
+=== FILE: D:\APP Versions\nugrahave\client\styles.css ===
+* { box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 0 10px; height: 38px; border-bottom: 1px solid #2c2c2c; background: #232323; flex-shrink: 0; }
+.tabs { display: flex; gap: 6px; height: 100%; }
+.tab { background: transparent; color: #9c9c9c; border: none; border-bottom: 2px solid transparent; padding: 0 10px; font-size: 12px; font-weight: 600; cursor: pointer; height: 100%; }
+.tab.active { color: #ffffff; border-bottom-color: #2d8ceb; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
+
+.btn { background: #323232; color: #ececec; border: 1px solid #454545; border-radius: 4px; padding: 4px 10px; font-size: 11px; cursor: pointer; }
+.btn:hover { background: #3d3d3d; }
+.btn-primary { background: #1473e6; border-color: #1473e6; color: #fff; font-weight: 600; }
+.btn-primary:hover { background: #0d66d0; }
+.btn-ghost { background: transparent; border: 1px solid #3c3c3c; color: #b8b8b8; padding: 3px 8px; font-size: 11px; }
+.btn-reset { background: transparent; border: none; color: #5aa9ff; font-size: 11px; padding: 2px 4px; cursor: pointer; opacity: 0.7; }
+.btn-reset:hover { opacity: 1; text-decoration: underline; }
+
+.panel { display: none; flex: 1; flex-direction: column; overflow: hidden; min-height: 0; }
+.panel.active { display: flex; }
+
+.composer-split { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.sidebar { width: 210px; min-width: 165px; background: #191919; border-right: 1px solid #2c2c2c; display: flex; flex-direction: column; min-height: 0; }
+.search-wrap { padding: 8px; border-bottom: 1px solid #282828; }
+.search-wrap input { width: 100%; background: #121212; color: #ececec; border: 1px solid #383838; border-radius: 4px; padding: 5px 8px; font-size: 11px; outline: none; }
+.search-wrap input:focus { border-color: #2d8ceb; }
+
+.folder-nav { flex: 1; overflow-y: auto; padding: 6px 0; }
+.nav-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; background: transparent; border: none; color: #c7c7c7; padding: 6px 12px; font-size: 12px; text-align: left; cursor: pointer; }
+.nav-item:hover { background: #262626; color: #fff; }
+.nav-item.active { background: #2d8ceb26; color: #fff; border-left: 2px solid #2d8ceb; padding-left: 10px; font-weight: 600; }
+.nav-name { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-count { font-size: 10px; color: #8c8c8c; flex-shrink: 0; }
+
+.preview-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #1e1e1e; }
+.pane-header { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; border-bottom: 1px solid #2a2a2a; background: #222222; flex-shrink: 0; }
+.pane-title { font-size: 12px; font-weight: 600; color: #fff; }
+.pane-count { font-size: 11px; color: #8f8f8f; }
+
+.preset-grid { flex: 1; overflow-y: auto; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 190px), 1fr)); gap: 10px; align-content: start; }
+.card { background: #151515; border: 1px solid #2c2c2c; border-radius: 5px; overflow: hidden; display: flex; flex-direction: column; cursor: pointer; transition: border-color 0.12s; }
+.card:hover { border-color: #2d8ceb; }
+
+.preview-box { aspect-ratio: 16 / 9; background: #0c0c0c; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+.preview-box img, .preview-box video { width: 100%; height: 100%; object-fit: cover; }
+.preview-badge { font-size: 10px; font-weight: 700; letter-spacing: 0.5px; color: #6e6e6e; border: 1px solid #2f2f2f; padding: 3px 7px; border-radius: 3px; }
+.add-overlay { position: absolute; bottom: 5px; right: 5px; opacity: 0; transition: opacity 0.12s; }
+.card:hover .add-overlay { opacity: 1; }
+.add-overlay button { background: #1473e6; color: #fff; border: none; border-radius: 3px; padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
+
+.card-footer { padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid #232323; }
+.card-title { font-size: 11px; color: #e2e2e2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.adobe-prop-header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid #2f2f2f; background: #232323; flex-shrink: 0; gap: 8px; }
+.adobe-clip-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.adobe-clip-name { font-size: 12px; font-weight: 600; color: #f0f0f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adobe-sync-badge { font-size: 10px; color: #9c9c9c; background: #181818; border: 1px solid #353535; padding: 2px 6px; border-radius: 3px; flex-shrink: 0; }
+.adobe-prop-scroll { flex: 1; overflow-y: auto; background: #1d1d1d; }
+
+.comp-card { border-bottom: 1px solid #2f2f2f; }
+.comp-summary { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #262626; color: #e6e6e6; border: none; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+.comp-summary:hover { background: #2d2d2d; }
+.comp-chevron { margin-right: 6px; font-size: 10px; color: #aaa; display: inline-block; width: 10px; }
+.comp-body { display: none; padding: 6px 12px 10px; background: #1d1d1d; }
+.comp-card.open .comp-body { display: block; }
+
+.mogrt-subgroup { margin-top: 6px; border: 1px solid #2b2b2b; border-radius: 3px; background: #1b1b1b; }
+.mogrt-subgroup:first-child { margin-top: 0; }
+.mogrt-subgroup-header { width: 100%; display: flex; align-items: center; justify-content: space-between; background: #242424; color: #d8d8d8; border: none; padding: 6px 10px; font-size: 11px; font-weight: 600; cursor: pointer; text-align: left; }
+.mogrt-subgroup-header:hover { background: #2c2c2c; }
+.mogrt-subgroup-body { display: none; padding: 6px 10px 8px; }
+.mogrt-subgroup.open .mogrt-subgroup-body { display: block; }
+
+.prop-row { display: grid; grid-template-columns: 140px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 11px; }
+.prop-row.stacked { grid-template-columns: 1fr auto; }
+.prop-row.stacked .prop-label { grid-column: 1 / -1; margin-bottom: -2px; color: #d6d6d6; font-weight: 600; }
+
+.prop-label { color: #b5b5b5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prop-control { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.prop-control input[type="range"] { flex: 1; height: 3px; accent-color: #2d8ceb; }
+.prop-control input[type="number"],
+.prop-control input[type="text"] { background: #141414; color: #4ba3ff; border: 1px solid #353535; border-radius: 3px; padding: 3px 6px; font-size: 11px; width: 78px; }
+.prop-control input[type="color"] { width: 32px; height: 22px; padding: 0; border: 1px solid #555; border-radius: 2px; background: transparent; cursor: pointer; }
+.hex-tag { font-size: 11px; color: #bdbdbd; font-family: ui-monospace, Consolas, monospace; }
+.vec-group { display: flex; gap: 5px; align-items: center; }
+.vec-tag { font-size: 10px; color: #8c8c8c; }
+
+.mogrt-text-card { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.mogrt-text-card textarea { width: 100%; min-height: 52px; background: #141414; color: #f0f0f0; border: 1px solid #353535; border-radius: 3px; padding: 5px 7px; font-size: 12px; resize: vertical; }
+.mogrt-font-row { display: grid; grid-template-columns: 1.4fr 1fr 72px; gap: 6px; }
+.mogrt-font-row input { width: 100% !important; color: #e2e2e2 !important; }
+
+.muted { color: #888; font-size: 11px; }
+.statusbar { padding: 4px 10px; font-size: 11px; color: #9c9c9c; border-top: 1px solid #2c2c2c; background: #181818; flex-shrink: 0; }
+
+.mogrt-meta-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: space-between; }
+.mogrt-font-input { flex: 1; min-width: 140px; color: #e6e6e6 !important; }
+.mogrt-size-wrap { display: inline-flex; align-items: center; gap: 4px; }
+.mogrt-size-wrap input { width: 64px !important; color: #4ba3ff !important; }
+.mogrt-style-toggles { display: inline-flex; gap: 2px; }
+.style-toggle-btn { background: #262626; color: #c8c8c8; border: 1px solid #3c3c3c; border-radius: 3px; padding: 2px 7px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.style-toggle-btn:hover { background: #333; color: #fff; }
+.style-toggle-btn.active { background: #dcdcdc; color: #141414; border-color: #dcdcdc; }
+
+.preview-box .preview-motion { position: absolute; inset: 0; }
+.preview-text { padding: 8px; max-width: 100%; overflow: hidden; text-align: center; white-space: pre-line; font-size: 13px; font-weight: 700; color: #cfcfcf; }
+#sizeInput { width: 80px; margin-left: auto; margin-right: 8px; }
+.nav-more { padding: 0 4px; margin-left: 4px; font-weight: 700; }
+.ctx-menu { position: fixed; z-index: 50; min-width: 220px; background: #262626; border: 1px solid #454545; border-radius: 6px; padding: 6px 0; box-shadow: 0 6px 20px rgba(0,0,0,0.6); }
+.ctx-menu > button { display: block; width: 100%; text-align: left; background: none; border: 0; color: #e2e2e2; font-size: 12px; padding: 6px 16px; cursor: pointer; }
+.ctx-menu > button:hover { background: #3a3a3a; }
+.label-row { display: flex; gap: 8px; padding: 9px 16px; border-top: 1px solid #454545; border-bottom: 1px solid #454545; margin: 4px 0; }
+.label-dot { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 0; color: #ccc; line-height: 16px; cursor: pointer; }
+.label-dot.active { outline: 2px solid #2d8ceb; outline-offset: 2px; }
+.sidebar { resize: horizontal; overflow: auto; min-width: 140px; max-width: 65%; }
+.folder-nav .nav-item { flex-shrink: 0; }
+.chev { display: inline-block; width: 12px; }
+.card.selected { border-color: #2d8ceb; box-shadow: 0 0 0 1px #2d8ceb; }
+.preview-sprite { position: absolute; inset: 0; background-size: 600% 400%; }
+.preview-progress { position: absolute; left: 0; bottom: 0; height: 4px; background: #9a9a9a; z-index: 2; }
+.card img, .card video { -webkit-user-drag: none; pointer-events: none; }
+.preview-text { font-size: 11px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.drag-tag { position: fixed; top: 0; left: 0; z-index: -1; padding: 2px 8px; font-size: 11px; color: #fff; background: #1c5fa8; border-radius: 3px; white-space: nowrap; }
+
+.drag-option { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+
+.sidebar, .preview-pane { user-select: none; -webkit-user-select: none; }
+.search-wrap input { user-select: text; -webkit-user-select: text; }
+.preview-box img, .preview-box video { pointer-events: none; -webkit-user-drag: none; }
+.media-drop { flex: 1; border: 1px dashed #666; border-radius: 4px; padding: 6px; font-size: 11px; text-align: center; cursor: pointer; }
+.media-drop:hover { border-color: #1c84f5; }
+
+=== FILE: D:\APP Versions\nugrahave\CSXS\manifest.xml ===
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.nugrahave.premiere.panel" ExtensionBundleVersion="13.0.0" ExtensionBundleName="Nugrahave">
+  <ExtensionList>
+    <Extension Id="com.nugrahave.premiere.panel.extension" Version="13.0.0"/>
+  </ExtensionList>
+  <ExecutionEnvironment>
+    <HostList>
+      <Host Name="PPRO" Version="[22.0,99.9]"/>
+    </HostList>
+    <LocaleList>
+      <Locale Code="All"/>
+    </LocaleList>
+    <RequiredRuntimeList>
+      <RequiredRuntime Name="CSXS" Version="11.0"/>
+    </RequiredRuntimeList>
+  </ExecutionEnvironment>
+  <DispatchInfoList>
+    <Extension Id="com.nugrahave.premiere.panel.extension">
+      <DispatchInfo>
+        <Resources>
+          <MainPath>./client/index.html</MainPath>
+          <ScriptPath>./host/index.jsx</ScriptPath>
+          <CEFCommandLine>
+            <Parameter>--enable-nodejs</Parameter>
+            <Parameter>--mixed-context</Parameter>
+          </CEFCommandLine>
+        </Resources>
+        <Lifecycle>
+          <AutoVisible>true</AutoVisible>
+        </Lifecycle>
+        <UI>
+          <Type>Panel</Type>
+          <Menu>Nugrahave</Menu>
+          <Geometry>
+            <Size>
+              <Height>640</Height>
+              <Width>420</Width>
+            </Size>
+          </Geometry>
+        </UI>
+      </DispatchInfo>
+    </Extension>
+  </DispatchInfoList>
+</ExtensionManifest>
+
+=== FILE: D:\APP Versions\nugrahave\host\index.jsx ===
+(function () {
+  function toJson(obj) {
+    return JSON.stringify(obj);
+  }
+
+  function trimStr(s) {
+    return String(s).replace(/^\s+|\s+$/g, "");
+  }
+
+  function cleanDisplayLabel(name) {
+    var s = String(name || "");
+    s = s.replace(/^-Effect-\s*/i, "");
+    s = s.replace(/^-{2,}\s*/, "");
+    return trimStr(s);
+  }
+
+  function getActiveSequence() {
+    if (!app || !app.project) return null;
+    return app.project.activeSequence || null;
+  }
+
+  function findOrCreateBin(binName) {
+    var root = app.project.rootItem;
+    for (var i = 0; i < root.children.numItems; i++) {
+      var item = root.children[i];
+      if (item.name === binName && item.type === 2) {
+        return item;
+      }
+    }
+    return root.createBin(binName);
+  }
+
+  function looksLikeGuid(val) {
+    if (typeof val !== "string") return false;
+    var s = trimStr(val);
+    return /^[0-9a-fA-F\-;]{30,}$/.test(s);
+  }
+
+  function extractJsonFieldArray(raw, key) {
+    var re = new RegExp('"' + key + '"\\s*:\\s*\\[([^\\]]*)\\]');
+    var m = raw.match(re);
+    if (!m) return null;
+    try {
+      return JSON.parse("[" + m[1] + "]");
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isMogrtJsonString(val) {
+    if (typeof val !== "string") return false;
+    var s = trimStr(val);
+    return s.charAt(0) === "{" && (s.indexOf("textEditValue") !== -1 || s.indexOf("fontEditValue") !== -1);
+  }
+
+  function parseMogrtTextJson(val) {
+    var out = {
+      text: "",
+      font: "",
+      fontStyle: "",
+      fontSize: null,
+      bold: false,
+      italic: false,
+      allCaps: false,
+      smallCaps: false,
+      rawJson: val
+    };
+    if (typeof val !== "string") return out;
+    var s = trimStr(val);
+    if (!isMogrtJsonString(s)) {
+      out.text = s;
+      return out;
+    }
+    var parsed = null;
+    try {
+      parsed = JSON.parse(s);
+    } catch (_) {
+      parsed = null;
+    }
+    var txtArr = (parsed && parsed.textEditValue) || extractJsonFieldArray(s, "textEditValue");
+    var fontArr = (parsed && parsed.fontEditValue) || extractJsonFieldArray(s, "fontEditValue");
+    var styleArr = (parsed && parsed.fontStyleEditValue) || extractJsonFieldArray(s, "fontStyleEditValue");
+    var sizeArr = (parsed && parsed.fontSizeEditValue) || extractJsonFieldArray(s, "fontSizeEditValue");
+    var boldArr = (parsed && parsed.fontFSBoldValue) || extractJsonFieldArray(s, "fontFSBoldValue");
+    var italicArr = (parsed && parsed.fontFSItalicValue) || extractJsonFieldArray(s, "fontFSItalicValue");
+    var allCapsArr = (parsed && parsed.fontFSAllCapsValue) || extractJsonFieldArray(s, "fontFSAllCapsValue");
+    var smallCapsArr = (parsed && parsed.fontFSSmallCapsValue) || extractJsonFieldArray(s, "fontFSSmallCapsValue");
+
+    if (typeof txtArr === "string") out.text = txtArr.replace(/\r/g, "\n");
+    else if (txtArr && txtArr.length) out.text = txtArr.join("\n");
+    if (fontArr && fontArr.length) out.font = String(fontArr[0]);
+    if (styleArr && styleArr.length) out.fontStyle = String(styleArr[0]);
+    if (sizeArr && sizeArr.length) out.fontSize = Number(sizeArr[0]);
+    if (boldArr && boldArr.length) out.bold = Boolean(boldArr[0]);
+    if (italicArr && italicArr.length) out.italic = Boolean(italicArr[0]);
+    if (allCapsArr && allCapsArr.length) out.allCaps = Boolean(allCapsArr[0]);
+    if (smallCapsArr && smallCapsArr.length) out.smallCaps = Boolean(smallCapsArr[0]);
+    return out;
+  }
+
+  function intColorToRgb(n) {
+    var num = Number(n);
+    if (!isFinite(num)) return null;
+    var u = num >>> 0;
+    return { r: (u >> 16) & 255, g: (u >> 8) & 255, b: u & 255 };
+  }
+
+  function normalizeProperty(prop, index) {
+    var rawName = String(prop.displayName || ("Param " + index));
+    var displayName = cleanDisplayLabel(rawName) || rawName;
+    var lowerName = rawName.toLowerCase();
+
+    // Lewati properti bantuan internal yang tidak ada di Properties UI
+    if (lowerName === "*help" || lowerName === "help") {
+      return null;
+    }
+
+    var rawVal;
+    try {
+      rawVal = prop.getValue();
+    } catch (_) {
+      return null;
+    }
+
+    // Jika nilai kosong / null, kemungkinan besar adalah group header (seperti BG, Wipe, Line, Target, Texts, Box)
+    if (rawVal === null || rawVal === undefined || rawVal === "") {
+      return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName };
+    }
+
+    // Satu GUID tanpa ";" diperkirakan slot Media Replacement; namanya tetap jadi judul grup
+    if (typeof rawVal === "string" && /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(trimStr(rawVal))) {
+      return { index: index, displayName: displayName, rawName: rawName, kind: "media", value: "" };
+    }
+
+    // Jika nilainya GUID, Premiere juga sering menggunakannya sebagai penanda group/section
+    if (looksLikeGuid(rawVal)) {
+      return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName };
+    }
+
+    // Deteksi Source Text / JSON teks MOGRT (meski displayName bukan "Source Text")
+    if (rawName === "Source Text" || isMogrtJsonString(rawVal)) {
+      var meta = parseMogrtTextJson(rawVal);
+      return {
+        index: index,
+        displayName: "Source Text",
+        rawName: rawName,
+        kind: "mogrt_text",
+        value: meta.text,
+        font: meta.font,
+        fontStyle: meta.fontStyle,
+        fontSize: meta.fontSize,
+        bold: meta.bold,
+        italic: meta.italic,
+        allCaps: meta.allCaps,
+        smallCaps: meta.smallCaps,
+        rawJson: rawVal
+      };
+    }
+
+    if (lowerName.indexOf("color") !== -1 && typeof prop.getColorValue === "function") {
+      try {
+        var argb = prop.getColorValue();
+        if (argb && argb.length === 4) {
+          return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: { r: argb[1], g: argb[2], b: argb[3] } };
+        }
+      } catch (_) {}
+    }
+
+    // Warna (integer atau object RGB)
+    if (lowerName.indexOf("color") !== -1 && typeof rawVal === "number") {
+      var rgb = intColorToRgb(rawVal);
+      if (rgb) return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: rgb };
+    }
+
+    if (typeof rawVal === "number" || typeof rawVal === "boolean") {
+      return { index: index, displayName: displayName, rawName: rawName, kind: typeof rawVal, value: rawVal };
+    }
+
+    if (typeof rawVal === "string") {
+      var s = trimStr(rawVal);
+      // Abaikan string yang benar-benar raw binary/ID panjang tak terbaca
+      if (s.charAt(0) === "*" && s.length > 24) return null;
+      return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: rawVal };
+    }
+
+    if (rawVal instanceof Array) {
+      if (rawVal.length === 2) {
+        return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: rawVal };
+      }
+      if (rawVal.length === 4 && lowerName.indexOf("color") !== -1) {
+        // Format [A, R, G, B] atau [R, G, B, A]
+        var r = Math.round(Number(rawVal[1]) <= 1 ? rawVal[1] * 255 : rawVal[1]);
+        var g = Math.round(Number(rawVal[2]) <= 1 ? rawVal[2] * 255 : rawVal[2]);
+        var b = Math.round(Number(rawVal[3]) <= 1 ? rawVal[3] * 255 : rawVal[3]);
+        return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: { r: r, g: g, b: b } };
+      }
+      return { index: index, displayName: displayName, rawName: rawName, kind: "array", value: rawVal };
+    }
+
+    if (typeof rawVal === "object") {
+      if ("red" in rawVal && "green" in rawVal && "blue" in rawVal) {
+        return {
+          index: index,
+          displayName: displayName,
+          rawName: rawName,
+          kind: "color",
+          value: { r: Math.round(rawVal.red), g: Math.round(rawVal.green), b: Math.round(rawVal.blue) }
+        };
+      }
+      if ("x" in rawVal && "y" in rawVal) {
+        return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: [rawVal.x, rawVal.y] };
+      }
+    }
+
+    return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: String(rawVal) };
+  }
+
+  $.global.nugrahavePickFolder = function () {
+    try {
+      var f = Folder.selectDialog("Pilih folder preset / MOGRT");
+      if (!f) return toJson({ ok: false, cancelled: true });
+      return toJson({ ok: true, path: f.fsName, name: f.name });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
+  function isFree(track, from, to) {
+    if (!track || track.isLocked()) return false;
+    for (var i = 0; i < track.clips.numItems; i++) {
+      var c = track.clips[i];
+      if (c.start.seconds < to && c.end.seconds > from) return false;
+    }
+    return true;
+  }
+
+  // Track kosong pertama DI ATAS klip yang tampil selama rentang preset
+  function findVideoTrack(seq, from, to, needAudio) {
+    var lowest = 0;
+    for (var v = 0; v < seq.videoTracks.numTracks; v++) {
+      var clips = seq.videoTracks[v].clips;
+      for (var i = 0; i < clips.numItems; i++) {
+        if (clips[i].start.seconds < to && clips[i].end.seconds > from) lowest = v + 1;
+      }
+    }
+    for (var t = lowest; t < seq.videoTracks.numTracks; t++) {
+      if (!isFree(seq.videoTracks[t], from, to)) continue;
+      if (needAudio && t < seq.audioTracks.numTracks && !isFree(seq.audioTracks[t], from, to)) continue;
+      return t;
+    }
+    return addVideoTrack(seq);
+  }
+
+  // Tidak ada track kosong: tambahkan satu track video di paling atas (API QE)
+  function addVideoTrack(seq) {
+    try {
+      var before = seq.videoTracks.numTracks;
+      app.enableQE();
+      qe.project.getActiveSequence().addTracks(1, before, 0);
+      if (seq.videoTracks.numTracks > before) return seq.videoTracks.numTracks - 1;
+    } catch (_) {}
+    return -1;
+  }
+
+  function findAudioTrack(seq, from, to) {
+    for (var a = 0; a < seq.audioTracks.numTracks; a++) {
+      if (isFree(seq.audioTracks[a], from, to)) return a;
+    }
+    return -1;
+  }
+
+  var NO_AUDIO = "Tidak ada track audio kosong pada posisi ini. Tambahkan 1 track audio.";
+
+  var NO_TRACK = "Tidak ada track video kosong di atas klip pada posisi playhead. Tambahkan 1 track video.";
+
+  // Pasang sementara, ekspor satu frame dari tengah klip, lalu kembalikan timeline
+  $.global.nugrahaveRenderPreview = function (payloadJson) {
+    var seq = null, clip = null, oldPos = null, muted = [];
+    try {
+      var payload = JSON.parse(payloadJson);
+      seq = getActiveSequence();
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+      var pos = seq.getPlayerPosition();
+      var from = pos.seconds;
+      var dur = Number(payload.duration) || 4;
+      var track = findVideoTrack(seq, from, from + dur, false);
+      if (track < 0) return toJson({ ok: false, error: NO_TRACK });
+      var audio = findAudioTrack(seq, from, from + dur);
+      if (audio < 0) return toJson({ ok: false, error: NO_AUDIO });
+      clip = seq.importMGT(payload.assetPath, pos.ticks, track, audio);
+      if (!clip) return toJson({ ok: false, error: "importMGT gagal." });
+
+      for (var i = 0; i < seq.videoTracks.numTracks; i++) {
+        muted[i] = seq.videoTracks[i].isMuted();
+        seq.videoTracks[i].setMute(i === track ? 0 : 1);
+      }
+      oldPos = pos.ticks;
+      app.enableQE();
+      var qeSeq = qe.project.getActiveSequence();
+      var count = payload.frames.length;
+      for (var f = 0; f < count; f++) {
+        var at = Number(pos.ticks) + (dur * (f + 0.5) / count) * 254016000000;
+        seq.setPlayerPosition(String(Math.round(at)));
+        var target = payload.frames[f];
+        var out = new File(target);
+        if (out.exists) out.remove();
+        var stem = target.replace(/\.png$/i, "");
+        qeSeq.exportFramePNG(qeSeq.CTI.timecode, stem);
+        for (var w = 0; w < 50 && !new File(target).exists; w++) {
+          var raw = new File(stem);
+          if (raw.exists) raw.rename(new File(target).name);
+          else $.sleep(100);
+        }
+        if (!new File(target).exists) return toJson({ ok: false, error: "Frame tidak berhasil diekspor." });
+      }
+      return toJson({ ok: true });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    } finally {
+      try { if (clip) clip.remove(false, false); } catch (_) {}
+      for (var m = 0; m < muted.length; m++) {
+        try { seq.videoTracks[m].setMute(muted[m] ? 1 : 0); } catch (_) {}
+      }
+      try { if (oldPos !== null) seq.setPlayerPosition(String(oldPos)); } catch (_) {}
+    }
+  };
+
+  // Gambar penanda sudah dijatuhkan Premiere di posisi kursor: tukar dengan MOGRT
+  function listVideoClips(seq) {
+    var out = [];
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var clips = seq.videoTracks[t].clips;
+      for (var i = 0; i < clips.numItems; i++) {
+        out.push({ track: t, start: clips[i].start.ticks, end: clips[i].end.ticks, id: clips[i].nodeId });
+      }
+    }
+    return out;
+  }
+
+  // Foto timeline sebelum drop, untuk mengetahui apakah ada klip yang tertimpa
+  $.global.nugrahaveSnapshot = function () {
+    var seq = getActiveSequence();
+    $.global.nugrahaveBefore = seq ? { id: seq.sequenceID, clips: listVideoClips(seq) } : null;
+    return "ok";
+  };
+
+  function overwrittenTracks(seq) {
+    var before = $.global.nugrahaveBefore;
+    if (!before || before.id !== seq.sequenceID) return [];
+    var now = {}, hit = [], clips = listVideoClips(seq);
+    for (var i = 0; i < clips.length; i++) now[[clips[i].track, clips[i].start, clips[i].end].join("|")] = true;
+    for (var j = 0; j < before.clips.length; j++) {
+      var c = before.clips[j];
+      if (!now[[c.track, c.start, c.end].join("|")]) hit.push("V" + (c.track + 1));
+    }
+    return hit;
+  }
+
+  $.global.nugrahaveReplaceMarker = function (payloadJson) {
+    try {
+      var payload = JSON.parse(payloadJson);
+      var seq = getActiveSequence();
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+      var marker = null, track = -1;
+      for (var t = 0; t < seq.videoTracks.numTracks && !marker; t++) {
+        var clips = seq.videoTracks[t].clips;
+        for (var i = 0; i < clips.numItems; i++) {
+          if (String(clips[i].name).indexOf(payload.marker) === 0) { marker = clips[i]; track = t; break; }
+        }
+      }
+      if (!marker) return toJson({ ok: false, notFound: true });
+
+      var hit = overwrittenTracks(seq);
+      if (hit.length) {
+        return toJson({ ok: false, error: "Drop menimpa klip di " + hit[0] + ". Tekan Ctrl+Z sekali, lalu lepas di area yang kosong." });
+      }
+
+      var dropped = track;
+      var ticks = marker.start.ticks;
+      var from = marker.start.seconds;
+      var item = marker.projectItem;
+      marker.remove(false, false);
+      try {
+        var bin = findOrCreateBin("Nugrahave Drop");
+        item.moveBin(bin);
+        bin.deleteBin();
+      } catch (_) {}
+
+      var to = from + (Number(payload.duration) || 10);
+      if (!isFree(seq.videoTracks[track], from, to)) track = findVideoTrack(seq, from, to, false);
+      if (track < 0) return toJson({ ok: false, error: NO_TRACK });
+      var audio = findAudioTrack(seq, from, to);
+      if (audio < 0) return toJson({ ok: false, error: NO_AUDIO });
+      var clip = seq.importMGT(payload.assetPath, ticks, track, audio);
+      if (!clip) return toJson({ ok: false, error: "importMGT gagal untuk file ini." });
+
+      var actual = track, placed = listVideoClips(seq);
+      for (var p = 0; p < placed.length; p++) {
+        if (placed[p].id === clip.nodeId) actual = placed[p].track;
+      }
+      var note = "";
+      if (track !== dropped) note = " Dipindah dari V" + (dropped + 1) + " karena durasinya menabrak klip berikutnya.";
+      if (actual !== track) note += " Premiere menaruhnya di V" + (actual + 1) + ", bukan V" + (track + 1) + ".";
+      return toJson({ ok: true, message: "MOGRT dipasang di V" + (actual + 1) + " @ " + from.toFixed(2) + "s." + note });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
+  // Impor media ke bin lalu pilih, agar tinggal diseret ke slot di panel Properties
+  $.global.nugrahaveImportMedia = function (payloadJson) {
+    try {
+      var path = JSON.parse(payloadJson).path;
+      if (!path) {
+        var picked = File.openDialog("Pilih gambar atau video");
+        if (!picked) return toJson({ ok: false, cancelled: true });
+        path = picked.fsName;
+      }
+      var bin = findOrCreateBin("Nugrahave Media");
+      if (!app.project.importFiles([path], true, bin, false)) return toJson({ ok: false, error: "Impor gagal." });
+      var item = bin.children[bin.children.numItems - 1];
+      try { item.select(); } catch (_) {}
+      return toJson({ ok: true, name: item.name });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
+  $.global.nugrahaveApplyPreset = function (payloadJson) {
+    try {
+      var payload = JSON.parse(payloadJson);
+      var seq = getActiveSequence();
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+      if (!payload.assetPath) return toJson({ ok: false, error: "Preset belum memiliki file aset." });
+
+      var assetPath = String(payload.assetPath);
+      var lowerPath = assetPath.toLowerCase();
+      var playerPos = seq.getPlayerPosition();
+      var timeSec = playerPos.seconds;
+      var ticks = playerPos.ticks;
+
+      if (lowerPath.indexOf(".mogrt") !== -1) {
+        var endSec = timeSec + (Number(payload.duration) || 10);
+        var trackIdx = findVideoTrack(seq, timeSec, endSec, false);
+        if (trackIdx < 0) return toJson({ ok: false, error: NO_TRACK });
+        var audioIdx = findAudioTrack(seq, timeSec, endSec);
+        if (audioIdx < 0) return toJson({ ok: false, error: NO_AUDIO });
+        var mgtItem = null;
+        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, audioIdx); } catch (_) {}
+        if (mgtItem) {
+          return toJson({ ok: true, message: "MOGRT dipasang di V" + (trackIdx + 1) + " @ " + timeSec.toFixed(2) + "s." });
+        }
+        return toJson({ ok: false, error: "importMGT gagal (cek apakah file MOGRT valid)." });
+      }
+
+      var targetBin = findOrCreateBin("Nugrahave Presets");
+      var beforeCount = targetBin.children.numItems;
+      var imported = app.project.importFiles([assetPath], true, targetBin, false);
+      if (!imported) return toJson({ ok: false, error: "Gagal mengimpor file aset ke project." });
+
+      var clipItem = targetBin.children.numItems > beforeCount
+        ? targetBin.children[targetBin.children.numItems - 1]
+        : null;
+      if (!clipItem) return toJson({ ok: false, error: "Item hasil import tidak ditemukan di bin." });
+
+      var clipSec = 10;
+      try { clipSec = clipItem.getOutPoint().seconds - clipItem.getInPoint().seconds || 10; } catch (_) {}
+      var trackIdx2 = findVideoTrack(seq, timeSec, timeSec + clipSec, true);
+      if (trackIdx2 < 0) return toJson({ ok: false, error: NO_TRACK });
+      seq.videoTracks[trackIdx2].overwriteClip(clipItem, timeSec);
+      return toJson({ ok: true, message: "Preset dipasang di V" + (trackIdx2 + 1) + " @ " + timeSec.toFixed(2) + "s." });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
+  $.global.nugrahaveGetSelectionSignature = function () {
+    try {
+      var seq = getActiveSequence();
+      if (!seq) return "NO_SEQ";
+      var sel = seq.getSelection();
+      if (!sel || sel.length === 0) return "NONE";
+      var c = sel[0];
+      var compCount = c.components ? c.components.numItems : 0;
+      var startSec = c.start ? c.start.seconds : 0;
+      return String(c.name || "") + "|" + compCount + "|" + startSec.toFixed(3);
+    } catch (e) {
+      return "ERR";
+    }
+  };
+
+  $.global.nugrahaveGetSelectedEffects = function () {
+    try {
+      var seq = getActiveSequence();
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+
+      var selection = seq.getSelection();
+      if (!selection || selection.length === 0) {
+        return toJson({ ok: true, signature: "NONE", clipName: null, isMogrt: false, components: [] });
+      }
+
+      var clip = selection[0];
+      var comps = [];
+      var isMogrt = false;
+
+      if (clip.components) {
+        for (var i = 0; i < clip.components.numItems; i++) {
+          var comp = clip.components[i];
+          var match = String(comp.matchName || "");
+          var compName = String(comp.displayName || ("Component " + i));
+          var isGraphicComp = (
+            match.indexOf("AE.Mogrt") !== -1 ||
+            match.indexOf("Graphic") !== -1 ||
+            compName === "Graphic Parameters" ||
+            compName === "Essential Graphics"
+          );
+          if (isGraphicComp) isMogrt = true;
+
+          var props = [];
+          var currentGroup = "General";
+          if (comp.properties) {
+            for (var p = 0; p < comp.properties.numItems; p++) {
+              var norm = normalizeProperty(comp.properties[p], p);
+              if (!norm) continue;
+              if (norm.kind === "group_header") {
+                currentGroup = norm.displayName;
+                continue;
+              }
+              if (norm.kind === "media") currentGroup = norm.displayName;
+              norm.groupName = currentGroup;
+              props.push(norm);
+            }
+          }
+
+          comps.push({
+            index: i,
+            displayName: isGraphicComp ? "Templates (MOGRT)" : compName,
+            isGraphicComp: isGraphicComp,
+            matchName: match,
+            properties: props
+          });
+        }
+      }
+
+      return toJson({
+        ok: true,
+        signature: String(clip.name || "") + "|" + comps.length,
+        clipName: clip.name || "Selected Clip",
+        isMogrt: isMogrt,
+        components: comps
+      });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
+  $.global.nugrahaveSetEffectProperty = function (payloadJson) {
+    try {
+      var data = JSON.parse(payloadJson);
+      var seq = getActiveSequence();
+      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
+
+      var selection = seq.getSelection();
+      if (!selection || selection.length === 0) return toJson({ ok: false, error: "Pilih minimal satu klip di timeline." });
+
+      var clip = selection[0];
+      var comp = clip.components[data.componentIndex];
+      if (!comp) return toJson({ ok: false, error: "Component tidak ditemukan." });
+
+      var prop = comp.properties[data.propertyIndex];
+      if (!prop) return toJson({ ok: false, error: "Property tidak ditemukan." });
+
+      var val = data.value;
+      if (data.kind === "color" && val && typeof val === "object") {
+        if (typeof prop.setColorValue === "function") prop.setColorValue(255, val.r, val.g, val.b, true);
+        else prop.setValue([255, val.r, val.g, val.b], true);
+      } else if (data.kind === "mogrt_text") {
+        try {
+          var currentRaw = prop.getValue();
+          if (typeof currentRaw === "string" && trimStr(currentRaw).charAt(0) === "{") {
+            var parsed = JSON.parse(currentRaw);
+            if (parsed) {
+              if (data.field === "fontSize") parsed.fontSizeEditValue = [Number(val) || 50];
+              else if (data.field === "font") parsed.fontEditValue = [String(val)];
+              else if (data.field === "fontStyle") parsed.fontStyleEditValue = [String(val)];
+              else if (data.field === "bold") parsed.fontFSBoldValue = [Boolean(val)];
+              else if (data.field === "italic") parsed.fontFSItalicValue = [Boolean(val)];
+              else if (data.field === "allCaps") parsed.fontFSAllCapsValue = [Boolean(val)];
+              else if (data.field === "smallCaps") parsed.fontFSSmallCapsValue = [Boolean(val)];
+              else {
+                var newText = String(val).replace(/\r?\n/g, "\r");
+                parsed.textEditValue = parsed.textEditValue instanceof Array ? newText.split("\r") : newText;
+                if (parsed.fontTextRunLength) parsed.fontTextRunLength = [newText.length];
+              }
+              prop.setValue(JSON.stringify(parsed), true);
+              return toJson({ ok: true });
+            }
+          }
+        } catch (_) {}
+        if (data.field !== "text") {
+          return toJson({ ok: false, error: "Format teks MOGRT tidak terbaca; gaya tidak diubah." });
+        }
+        prop.setValue(String(val), true);
+      } else {
+        prop.setValue(val, true);
+      }
+      return toJson({ ok: true });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+})();
+
+=== FILE: D:\APP Versions\nugrahave\presets\built-in\manifest.json ===
+{ "presets": [] }
+
+=== FILE: D:\APP Versions\nugrahave\presets\user\manifest.json ===
+{
+  "presets": [
+    {
+      "id": "user-1797936933312-az1q",
+      "name": "Render Title 01",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 01.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933314-vjp0",
+      "name": "Render Title 02",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 02.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933316-h3fz",
+      "name": "Render Title 03",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 03.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933318-k4cj",
+      "name": "Render Title 04",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 04.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933319-aaom",
+      "name": "Render Title 05",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 05.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933321-jlt0",
+      "name": "Render Title 06",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 06.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933323-xhrt",
+      "name": "Render Title 07",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 07.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933325-17fa",
+      "name": "Render Title 08",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 08.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797936933327-hr7q",
+      "name": "Render Title 09",
+      "category": "User",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Render Title 09.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581755-rsdj",
+      "name": "Scene_01",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_01.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581765-tt1w",
+      "name": "Scene_02",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_02.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581773-31v4",
+      "name": "Scene_03",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_03.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581780-c15m",
+      "name": "Scene_04",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_04.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581786-vym1",
+      "name": "Scene_05",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_05.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581792-9y74",
+      "name": "Scene_06",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_06.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581799-w25g",
+      "name": "Scene_07",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_07.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581806-un4e",
+      "name": "Scene_08",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_08.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581812-j52j",
+      "name": "Scene_09",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_09.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581821-zez6",
+      "name": "Scene_10",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_10.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581829-un08",
+      "name": "Scene_11",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_11.mogrt",
+      "previewPath": "",
+      "source": "user"
+    },
+    {
+      "id": "user-1797940581835-hz5o",
+      "name": "Scene_12",
+      "folder": "Call Out",
+      "category": "Call Out",
+      "type": "mogrt",
+      "assetPath": "presets/user/assets/Call Out/Scene_12.mogrt",
+      "previewPath": "",
+      "source": "user"
+    }
+  ]
+}
+
+=== FILE: D:\APP Versions\nugrahave\Build-ZXP.bat ===
+@echo off
+setlocal
+title Build ZXP Nugrahave
+echo Pastikan ZXPSignCmd.exe tersedia di PATH atau di folder ini.
+set "SRC=%~dp0"
+set "STAGE=%TEMP%\nugrahave-build"
+set "CERT_FILE=%USERPROFILE%\nugrahave-cert.p12"
+set "OUT_ZXP=%~dp0Nugrahave-v13.0.0.zxp"
+set /p "CERT_PASS=Password sertifikat: "
+if "%CERT_PASS%"=="" goto :gagal
+
+if not exist "%CERT_FILE%" (
+  ZXPSignCmd -selfSignedCert ID Yogyakarta Nugrahave "Nugrahave Studio" "%CERT_PASS%" "%CERT_FILE%" || goto :gagal
+)
+
+:: Hanya folder ekstensi yang dikemas (tanpa .git, skrip build, atau sertifikat)
+if exist "%STAGE%" rmdir /s /q "%STAGE%"
+for %%D in (CSXS client host presets\built-in) do (
+  xcopy "%SRC%%%D" "%STAGE%\%%D\" /e /i /q /y >nul || goto :gagal
+)
+
+if exist "%OUT_ZXP%" del "%OUT_ZXP%"
+ZXPSignCmd -sign "%STAGE%" "%OUT_ZXP%" "%CERT_FILE%" "%CERT_PASS%" -tsa http://timestamp.digicert.com || goto :gagal
+rmdir /s /q "%STAGE%"
+echo Selesai: %OUT_ZXP%
+pause
+exit /b 0
+
+:gagal
+echo Build GAGAL.
+pause
+exit /b 1
+
+=== FILE: D:\APP Versions\nugrahave\Install-Nugrahave.bat ===
+@echo off
+title Installer Ekstensi Nugrahave
+echo Memasang ekstensi Nugrahave ke Premiere Pro...
+
+:: 1. Aktifkan PlayerDebugMode untuk CSXS 11 & 12
+reg add "HKCU\Software\Adobe\CSXS.11" /v PlayerDebugMode /t REG_SZ /d 1 /f >nul
+reg add "HKCU\Software\Adobe\CSXS.12" /v PlayerDebugMode /t REG_SZ /d 1 /f >nul
+
+:: 2. Pastikan folder CEP user ada
+if not exist "%APPDATA%\Adobe\CEP\extensions" mkdir "%APPDATA%\Adobe\CEP\extensions"
+
+:: 3. Hapus link lama jika ada, lalu buat junction baru ke folder ini
+if exist "%APPDATA%\Adobe\CEP\extensions\Nugrahave" rmdir "%APPDATA%\Adobe\CEP\extensions\Nugrahave"
+if exist "%APPDATA%\Adobe\CEP\extensions\Nugrahave" goto :gagal
+mklink /J "%APPDATA%\Adobe\CEP\extensions\Nugrahave" "%~dp0." || goto :gagal
+
+echo.
+echo Selesai! Silakan restart Premiere Pro lalu buka Window ^> Extensions ^> Nugrahave.
+pause
+exit /b 0
+
+:gagal
+echo.
+echo GAGAL: folder "%APPDATA%\Adobe\CEP\extensions\Nugrahave" masih ada atau link tidak bisa dibuat.
+echo Pindahkan atau hapus folder tersebut, lalu jalankan lagi.
+pause
+exit /b 1
+
+=== FILE: D:\APP Versions\nugrahave\Nugrahave-Installer.iss ===
+; Script Inno Setup untuk Nugrahave-Setup.exe
+[Setup]
+AppName=Nugrahave Premiere Extension
+AppVersion=13.0.0
+DefaultDirName={userappdata}\Adobe\CEP\extensions\Nugrahave
+DisableProgramGroupPage=yes
+OutputBaseFilename=Nugrahave-Setup
+Compression=lzma
+SolidCompression=yes
+PrivilegesRequired=lowest
+
+[Files]
+Source: "CSXS\*"; DestDir: "{app}\CSXS"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "client\*"; DestDir: "{app}\client"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "host\*"; DestDir: "{app}\host"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "presets\built-in\*"; DestDir: "{app}\presets\built-in"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+Root: HKCU; Subkey: "Software\Adobe\CSXS.11"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Adobe\CSXS.12"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"; Flags: uninsdeletevalue

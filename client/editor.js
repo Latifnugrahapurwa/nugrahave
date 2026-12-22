@@ -46,22 +46,29 @@ function buildPropertyRow(compIndex, prop) {
   if (prop.kind === "media") {
     const zone = document.createElement("div");
     zone.className = "media-drop";
-    zone.textContent = "Klik atau jatuhkan file untuk diimpor, lalu seret dari Project ke slot di Properties";
-    const send = async (file) => {
-      const payload = escapeJsString(JSON.stringify({ path: file }));
-      const res = await evalHost(`nugrahaveImportMedia('${payload}')`);
-      if (res && res.cancelled) return;
-      setStatus(res && res.ok
-        ? `${res.name} ada di bin Nugrahave Media. Seret ke slot ${prop.displayName} di Properties.`
-        : `Error: ${(res && res.error) || "Impor gagal."}`);
+    zone.textContent = "Jatuhkan item dari panel Project (atau pilih item di Project, lalu klik di sini)";
+    // Mode uji: baca nilai slot dan item Project, belum mengisi slot
+    const probe = async (dropped) => {
+      const payload = escapeJsString(JSON.stringify({ componentIndex: compIndex, propertyIndex: prop.index }));
+      const res = await evalHost(`nugrahaveProbeMedia('${payload}')`);
+      if (!res || !res.ok) {
+        setStatus(`Error: ${(res && res.error) || "Gagal membaca slot."}`);
+        return;
+      }
+      const file = path.join(dataDir, "media-probe.txt");
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.appendFileSync(file, JSON.stringify({ waktu: new Date().toISOString(), slot: prop.displayName, dropped, ...res }, null, 2) + "\n");
+      setStatus(res.items.length
+        ? `${res.items[0].name}: data tercatat di ${file}. Slot belum bisa diisi otomatis.`
+        : `Tidak ada item Project terpilih. Data slot tercatat di ${file}.`);
     };
-    zone.addEventListener("click", () => send(""));
+    zone.addEventListener("click", () => probe(null));
     zone.addEventListener("dragover", (e) => e.preventDefault());
     zone.addEventListener("drop", (e) => {
       e.preventDefault();
-      const file = e.dataTransfer.files[0];
-      if (file && file.path) send(file.path);
-      else setStatus("Hanya file dari File Explorer yang bisa dijatuhkan di sini.");
+      const dropped = {};
+      Array.from(e.dataTransfer.types).forEach((t) => { dropped[t] = e.dataTransfer.getData(t); });
+      probe(dropped);
     });
     control.appendChild(zone);
     resetBtn.style.visibility = "hidden";

@@ -408,6 +408,27 @@
   };
 
   // Impor media ke bin lalu pilih, agar tinggal diseret ke slot di panel Properties
+  // Hanya membaca: nilai slot media dan item yang terpilih di panel Project
+  $.global.nugrahaveProbeMedia = function (payloadJson) {
+    try {
+      var data = JSON.parse(payloadJson);
+      var seq = getActiveSequence();
+      var selection = seq ? seq.getSelection() : null;
+      if (!selection || !selection.length) return toJson({ ok: false, error: "Pilih klip MOGRT di Timeline." });
+      var prop = selection[0].components[data.componentIndex].properties[data.propertyIndex];
+      var picked = [], items = [];
+      try { picked = app.getCurrentProjectViewSelection() || []; } catch (_) {}
+      for (var i = 0; i < picked.length; i++) {
+        var info = { name: String(picked[i].name), nodeId: String(picked[i].nodeId), treePath: String(picked[i].treePath) };
+        try { info.mediaPath = String(picked[i].getMediaPath()); } catch (_) {}
+        items.push(info);
+      }
+      return toJson({ ok: true, version: String(app.version), value: String(prop.getValue()), items: items });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
   $.global.nugrahaveImportMedia = function (payloadJson) {
     try {
       var path = JSON.parse(payloadJson).path;
