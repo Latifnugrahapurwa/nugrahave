@@ -7,6 +7,13 @@
     return String(s).replace(/^\s+|\s+$/g, "");
   }
 
+  function cleanDisplayLabel(name) {
+    var s = String(name || "");
+    s = s.replace(/^-Effect-\s*/i, "");
+    s = s.replace(/^-{2,}\s*/, "");
+    return trimStr(s);
+  }
+
   function getActiveSequence() {
     if (!app || !app.project) return null;
     return app.project.activeSequence || null;
@@ -39,7 +46,13 @@
   }
 
   function parseMogrtTextJson(val) {
-    var out = { text: "", font: "", fontSize: null, rawJson: val };
+    var out = {
+      text: "",
+      font: "",
+      fontStyle: "",
+      fontSize: null,
+      rawJson: val
+    };
     if (typeof val !== "string") return out;
     var s = trimStr(val);
     if (s.charAt(0) !== "{") {
@@ -49,8 +62,9 @@
     try {
       var parsed = JSON.parse(s);
       if (parsed) {
-        if (parsed.textEditValue && parsed.textEditValue.length) out.text = parsed.textEditValue.join(" ");
+        if (parsed.textEditValue && parsed.textEditValue.length) out.text = parsed.textEditValue.join("\n");
         if (parsed.fontEditValue && parsed.fontEditValue.length) out.font = String(parsed.fontEditValue[0]);
+        if (parsed.fontStyleEditValue && parsed.fontStyleEditValue.length) out.fontStyle = String(parsed.fontStyleEditValue[0]);
         if (parsed.fontSizeEditValue && parsed.fontSizeEditValue.length) out.fontSize = Number(parsed.fontSizeEditValue[0]);
       }
     } catch (_) {
@@ -66,33 +80,50 @@
     return { r: (u >> 16) & 255, g: (u >> 8) & 255, b: u & 255 };
   }
 
+  function inferGroupFromName(rawName, currentGroup) {
+    var low = String(rawName || "").toLowerCase();
+    if (low.indexOf("color") !== -1 || low.indexOf("bg color") !== -1 || low.indexOf("gradient color") !== -1) {
+      return "Color Controls";
+    }
+    if (low.indexOf("footage") !== -1 || low.indexOf("media") !== -1 || low.indexOf("in point") !== -1) {
+      return "Media";
+    }
+    if (low.indexOf("tracking") !== -1 || low.indexOf("line spacing") !== -1 || low.indexOf("source text") !== -1) {
+      return "Text";
+    }
+    return currentGroup || "General";
+  }
+
   function normalizeProperty(prop, index) {
-    var name = String(prop.displayName || ("Param " + index));
+    var rawName = String(prop.displayName || ("Param " + index));
+    var displayName = cleanDisplayLabel(rawName) || rawName;
     var rawVal;
     try {
       rawVal = prop.getValue();
     } catch (_) {
-      return { index: index, displayName: name, kind: "string", value: "(unreadable)", isAdvanced: true };
+      return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: "(unreadable)", isAdvanced: true };
     }
 
     if (rawVal === null || rawVal === undefined) {
-      return { index: index, displayName: name, kind: "string", value: "", isAdvanced: true };
+      return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: "", isAdvanced: true };
     }
 
-    var lowerName = name.toLowerCase();
+    var lowerName = rawName.toLowerCase();
 
     if (looksLikeGroupHeaderValue(rawVal)) {
-      return { index: index, displayName: name, kind: "group_header", value: name, isAdvanced: false };
+      return { index: index, displayName: displayName, rawName: rawName, kind: "group_header", value: displayName, isAdvanced: false };
     }
 
-    if (name === "Source Text" && typeof rawVal === "string" && trimStr(rawVal).charAt(0) === "{") {
+    if (rawName === "Source Text" || (typeof rawVal === "string" && trimStr(rawVal).indexOf('"textEditValue"') !== -1)) {
       var meta = parseMogrtTextJson(rawVal);
       return {
         index: index,
-        displayName: name,
+        displayName: "Your Text Here",
+        rawName: rawName,
         kind: "mogrt_text",
         value: meta.text,
         font: meta.font,
+        fontStyle: meta.fontStyle,
         fontSize: meta.fontSize,
         rawJson: rawVal,
         isAdvanced: false
@@ -103,13 +134,14 @@
 
     if (lowerName.indexOf("color") !== -1 && typeof rawVal === "number") {
       var rgb = intColorToRgb(rawVal);
-      if (rgb) return { index: index, displayName: name, kind: "color", value: rgb, isAdvanced: false };
+      if (rgb) return { index: index, displayName: displayName, rawName: rawName, kind: "color", value: rgb, isAdvanced: false };
     }
 
     if (typeof rawVal === "number" || typeof rawVal === "boolean" || typeof rawVal === "string") {
       return {
         index: index,
-        displayName: name,
+        displayName: displayName,
+        rawName: rawName,
         kind: typeof rawVal,
         value: isRaw ? String(rawVal).slice(0, 64) + "..." : rawVal,
         isAdvanced: isRaw
@@ -117,26 +149,27 @@
     }
 
     if (rawVal instanceof Array) {
-      if (rawVal.length === 2) return { index: index, displayName: name, kind: "point2d", value: rawVal, isAdvanced: false };
-      return { index: index, displayName: name, kind: "array", value: rawVal, isAdvanced: true };
+      if (rawVal.length === 2) return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: rawVal, isAdvanced: false };
+      return { index: index, displayName: displayName, rawName: rawName, kind: "array", value: rawVal, isAdvanced: true };
     }
 
     if (typeof rawVal === "object") {
       if ("red" in rawVal && "green" in rawVal && "blue" in rawVal) {
         return {
           index: index,
-          displayName: name,
+          displayName: displayName,
+          rawName: rawName,
           kind: "color",
           value: { r: Math.round(rawVal.red), g: Math.round(rawVal.green), b: Math.round(rawVal.blue) },
           isAdvanced: false
         };
       }
       if ("x" in rawVal && "y" in rawVal) {
-        return { index: index, displayName: name, kind: "point2d", value: [rawVal.x, rawVal.y], isAdvanced: false };
+        return { index: index, displayName: displayName, rawName: rawName, kind: "point2d", value: [rawVal.x, rawVal.y], isAdvanced: false };
       }
     }
 
-    return { index: index, displayName: name, kind: "string", value: String(rawVal), isAdvanced: true };
+    return { index: index, displayName: displayName, rawName: rawName, kind: "string", value: String(rawVal), isAdvanced: true };
   }
 
   $.global.nugrahavePickFolder = function () {
@@ -244,12 +277,13 @@
         for (var i = 0; i < clip.components.numItems; i++) {
           var comp = clip.components[i];
           var match = String(comp.matchName || "");
-          if (match.indexOf("AE.Mogrt") !== -1 || match.indexOf("Graphic") !== -1 || comp.displayName === "Graphic Parameters") {
+          var compName = String(comp.displayName || ("Component " + i));
+          if (match.indexOf("AE.Mogrt") !== -1 || match.indexOf("Graphic") !== -1 || compName === "Graphic Parameters") {
             isMogrt = true;
           }
 
           var props = [];
-          var currentGroup = "General";
+          var currentGroup = isMogrt ? "Global Controls" : "General";
           if (comp.properties) {
             for (var p = 0; p < comp.properties.numItems; p++) {
               var norm = normalizeProperty(comp.properties[p], p);
@@ -258,14 +292,14 @@
                 currentGroup = norm.displayName;
                 continue;
               }
-              norm.groupName = currentGroup;
+              norm.groupName = isMogrt ? inferGroupFromName(norm.rawName, currentGroup) : currentGroup;
               props.push(norm);
             }
           }
 
           comps.push({
             index: i,
-            displayName: comp.displayName || ("Component " + i),
+            displayName: compName === "Graphic Parameters" ? "Templates (MOGRT)" : compName,
             matchName: match,
             properties: props
           });
@@ -311,7 +345,8 @@
             if (parsed) {
               if (data.field === "fontSize" && parsed.fontSizeEditValue) parsed.fontSizeEditValue = [Number(val) || 50];
               else if (data.field === "font" && parsed.fontEditValue) parsed.fontEditValue = [String(val)];
-              else if (parsed.textEditValue) parsed.textEditValue = [String(val)];
+              else if (data.field === "fontStyle" && parsed.fontStyleEditValue) parsed.fontStyleEditValue = [String(val)];
+              else if (parsed.textEditValue) parsed.textEditValue = String(val).split("\n");
               prop.setValue(JSON.stringify(parsed), true);
               return toJson({ ok: true });
             }

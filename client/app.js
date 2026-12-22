@@ -2,6 +2,7 @@
   const csInterface = new CSInterface();
   const fs = require("fs");
   const path = require("path");
+  const { execFile } = require("child_process");
 
   const extRoot = csInterface.getSystemPath(SystemPath.EXTENSION);
   const builtInManifestPath = path.join(extRoot, "presets", "built-in", "manifest.json");
@@ -29,7 +30,7 @@
   let lastEffectsData = null;
   let isSyncing = false;
   let showAdvanced = false;
-  let openComponents = new Set(["Graphic Parameters", "Motion", "Opacity"]);
+  let openComponents = new Set(["Templates (MOGRT)", "Graphic Parameters", "Motion", "Opacity"]);
 
   const ALLOWED_EXT = new Set([".mogrt", ".prproj", ".prfpset", ".mp4", ".mov"]);
 
@@ -75,6 +76,85 @@
           resolve({ ok: false, raw: res, error: res || "Respons JSX tidak valid." });
         }
       });
+    });
+  }
+
+  function pickFolderNativeExplorer() {
+    return new Promise((resolve) => {
+      // Gunakan Windows File Explorer modern (IFileOpenDialog + FOS_PICKFOLDERS) via PowerShell STA
+      const psCmd = [
+        "$code = @'",
+        "using System;",
+        "using System.Runtime.InteropServices;",
+        "public class WinExplorerFolderPicker {",
+        "  [ComImport, Guid(\"DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7\")] private class FileOpenDialog {}",
+        "  [ComImport, Guid(\"42f85136-db7e-439c-85f1-e4075d135fc8\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]",
+        "  private interface IFileDialog {",
+        "    [PreserveSig] int Show(IntPtr parent);",
+        "    void SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);",
+        "    void SetFileTypeIndex(uint iFileType);",
+        "    void GetFileTypeIndex(out uint piFileType);",
+        "    void Advise(IntPtr pfde, out uint pdwCookie);",
+        "    void Unadvise(uint dwCookie);",
+        "    void SetOptions(uint fos);",
+        "    void GetOptions(out uint pfos);",
+        "    void SetDefaultFolder(IntPtr psi);",
+        "    void SetFolder(IntPtr psi);",
+        "    void GetFolder(out IntPtr ppsi);",
+        "    void GetCurrentSelection(out IntPtr ppsi);",
+        "    void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);",
+        "    void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);",
+        "    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);",
+        "    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);",
+        "    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);",
+        "    void GetResult(out IntPtr ppsi);",
+        "  }",
+        "  [ComImport, Guid(\"43826d1e-e718-42ee-bc55-a1e261c37bfe\"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]",
+        "  private interface IShellItem {",
+        "    void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);",
+        "    void GetParent(out IShellItem ppsi);",
+        "    void GetDisplayName(uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);",
+        "  }",
+        "  public static string Pick(string title) {",
+        "    IFileDialog dlg = (IFileDialog)new FileOpenDialog();",
+        "    uint opts; dlg.GetOptions(out opts);",
+        "    dlg.SetOptions(opts | 0x00000020u | 0x00000800u); // FOS_PICKFOLDERS | FOS_PATHMUSTEXIST",
+        "    dlg.SetTitle(title);",
+        "    dlg.SetOkButtonLabel(\"Pilih folder\");",
+        "    int hr = dlg.Show(IntPtr.Zero);",
+        "    if (hr != 0) return \"\";",
+        "    IntPtr pItem; dlg.GetResult(out pItem);",
+        "    IShellItem item = (IShellItem)Marshal.GetObjectForIUnknown(pItem);",
+        "    string path; item.GetDisplayName(0x80058000u, out path);",
+        "    return path ?? \"\";",
+        "  }",
+        "}",
+        "'@",
+        "Add-Type -TypeDefinition $code -Language CSharp;",
+        "$p = [WinExplorerFolderPicker]::Pick('Pilih folder preset / MOGRT');",
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;",
+        "Write-Output $p;"
+      ].join("\n");
+
+      execFile(
+        "powershell",
+        ["-NoProfile", "-STA", "-NonInteractive", "-Command", psCmd],
+        { windowsHide: true, timeout: 60000 },
+        async (err, stdout) => {
+          const pickedPath = (stdout || "").trim();
+          if (pickedPath) {
+            resolve({ ok: true, path: pickedPath, name: path.basename(pickedPath) });
+            return;
+          }
+          if (err && err.killed) {
+            resolve({ ok: false, cancelled: true });
+            return;
+          }
+          // Fallback ke dialog ExtendScript bila Explorer COM gagal di lingkungan tertentu
+          const fallback = await evalHost("nugrahavePickFolder()");
+          resolve(fallback);
+        }
+      );
     });
   }
 
@@ -217,8 +297,8 @@
   }
 
   importBtnEl.addEventListener("click", async () => {
-    setStatus("Membuka dialog folder...");
-    const picked = await evalHost("nugrahavePickFolder()");
+    setStatus("Membuka File Explorer...");
+    const picked = await pickFolderNativeExplorer();
     if (!picked || !picked.ok) {
       if (picked && picked.cancelled) setStatus("Import dibatalkan.");
       else setStatus(`Error pilih folder: ${(picked && picked.error) || "Gagal membuka dialog."}`);
@@ -298,7 +378,7 @@
 
     const label = document.createElement("div");
     label.className = "prop-label";
-    label.title = prop.displayName;
+    label.title = prop.rawName || prop.displayName;
     label.textContent = prop.displayName;
 
     const control = document.createElement("div");
@@ -316,17 +396,24 @@
       card.className = "mogrt-text-card";
       const ta = document.createElement("textarea");
       ta.value = String(prop.value || "");
+      ta.placeholder = "Your Text Here...";
       ta.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text"));
       card.appendChild(ta);
 
-      if (prop.font || prop.fontSize !== null) {
+      if (prop.font || prop.fontStyle || prop.fontSize !== null) {
         const fontRow = document.createElement("div");
         fontRow.className = "mogrt-font-row";
         const fontInp = document.createElement("input");
         fontInp.type = "text";
         fontInp.value = prop.font || "";
-        fontInp.placeholder = "Font";
+        fontInp.placeholder = "Font Family";
         fontInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", fontInp.value, "font"));
+
+        const styleInp = document.createElement("input");
+        styleInp.type = "text";
+        styleInp.value = prop.fontStyle || "";
+        styleInp.placeholder = "Style";
+        styleInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", styleInp.value, "fontStyle"));
 
         const sizeInp = document.createElement("input");
         sizeInp.type = "number";
@@ -336,6 +423,7 @@
         sizeInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
 
         fontRow.appendChild(fontInp);
+        fontRow.appendChild(styleInp);
         fontRow.appendChild(sizeInp);
         card.appendChild(fontRow);
       }
@@ -458,6 +546,8 @@
     indicatorEl.textContent = "Synced";
     containerEl.innerHTML = "";
 
+    const preferredOrder = ["Global Controls", "Color Controls", "Text", "Media", "General"];
+
     (res.components || []).forEach((comp) => {
       const visibleProps = (comp.properties || []).filter((p) => showAdvanced || !p.isAdvanced);
       if (!visibleProps.length) return;
@@ -487,8 +577,14 @@
         subGroups.get(g).push(prop);
       });
 
-      if (subGroups.size > 1 || (subGroups.size === 1 && !subGroups.has("General"))) {
-        subGroups.forEach((items, groupName) => {
+      const orderedKeys = [
+        ...preferredOrder.filter((k) => subGroups.has(k)),
+        ...Array.from(subGroups.keys()).filter((k) => !preferredOrder.includes(k))
+      ];
+
+      if (orderedKeys.length > 1 || (orderedKeys.length === 1 && orderedKeys[0] !== "General")) {
+        orderedKeys.forEach((groupName) => {
+          const items = subGroups.get(groupName) || [];
           const sg = document.createElement("div");
           sg.className = "mogrt-subgroup";
           const title = document.createElement("div");
