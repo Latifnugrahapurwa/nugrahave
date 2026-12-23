@@ -138,3 +138,4 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 .preset-grid { grid-auto-rows: max-content; align-content: start; }
 #renderAllBtn { flex-shrink: 0; margin-right: 8px; padding: 2px 8px; }
 #renderAllBtn[hidden] { display: none; }
+.chev { cursor: pointer; width: 16px; text-align: center; }

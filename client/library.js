@@ -268,6 +268,8 @@ function addTreeRow(depth, chevron, icon, name, count, onClick) {
   return btn;
 }
 
+let lastClick = { folder: "", time: 0 };
+
 function renderTree(q) {
   const visible = allPresets.filter((p) => !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q));
   const folders = new Set();
@@ -289,10 +291,17 @@ function renderTree(q) {
       if (focusFolder && !(folder === focusFolder || folder.startsWith(`${focusFolder}/`) || focusFolder.startsWith(`${folder}/`))) return;
       const open = Boolean(q) || expanded.has(folder);
       const row = addTreeRow(depth, open ? "▾" : "▸", "📁", folder.split("/").pop(),
-        visible.filter((p) => inside(p, folder)).length, () => {
-          if (selectedFolder === folder && expanded.has(folder)) expanded.delete(folder);
-          else expanded.add(folder);
-          selectedFolder = folder;
+        visible.filter((p) => inside(p, folder)).length, (e) => {
+          // Klik 1x hanya memilih; segitiga atau klik 2x membuka/menutup
+          const now = Date.now();
+          const double = lastClick.folder === folder && now - lastClick.time < 400;
+          const chevron = e.target.className === "chev";
+          lastClick = double || chevron ? { folder: "", time: 0 } : { folder, time: now };
+          if (chevron || double) {
+            if (expanded.has(folder)) expanded.delete(folder);
+            else expanded.add(folder);
+          }
+          if (!chevron) selectedFolder = folder;
           renderSidebarAndGrid();
         });
       if (selectedFolder === folder) row.className += " active";

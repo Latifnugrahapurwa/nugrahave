@@ -122,8 +122,6 @@ importBtnEl.addEventListener("click", async () => {
     selectedFolder = "ALL";
     loadPresets();
     setStatus(`${added} preset diimpor, ${skipped} duplikat dilewati.`);
-    // Tawarkan render (ada konfirmasi) untuk folder yang baru diimpor
-    if (added) await renderPreviews(found[0].folderName.split("/")[0], true);
   } catch (e) {
     setStatus(`Gagal impor: ${e.message}`);
   }
