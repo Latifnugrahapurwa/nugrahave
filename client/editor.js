@@ -216,9 +216,16 @@ function buildPropertyRow(compIndex, prop) {
     control.appendChild(cb);
   } else if (prop.kind === "number" && prop.displayName === "Blend Mode") {
     // Komponen Opacity punya parameter Blend Mode kedua yang tidak dipakai di Effect Controls
-    if (blendShown.has(compIndex)) row.style.display = "none";
+    // Mode uji: tampilkan kedua parameter beserta angka mentahnya
+    const which = blendShown.has(compIndex) ? "B" : "A";
     blendShown.add(compIndex);
-    control.appendChild(buildBlendSelect(compIndex, prop, resetBtn));
+    const select = buildBlendSelect(compIndex, prop, resetBtn);
+    const code = document.createElement("span");
+    code.className = "muted";
+    code.textContent = ` ${which}: kode ${prop.value}`;
+    select.addEventListener("change", () => { code.textContent = ` ${which}: kode ${select.value}`; });
+    control.appendChild(select);
+    control.appendChild(code);
   } else if (prop.kind === "number") {
     const valRounded = round2(prop.value);
     const range = document.createElement("input");
@@ -409,21 +416,32 @@ function renderEffectsData(res) {
   });
 }
 
+// Jangan gambar ulang selagi pengguna menekan mouse atau sedang mengisi kontrol
+let editorPressed = false;
+const editorRoot = document.getElementById("effectsContainer");
+editorRoot.addEventListener("mousedown", () => { editorPressed = true; }, true);
+document.addEventListener("mouseup", () => { editorPressed = false; }, true);
+editorRoot.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") e.target.blur(); });
+
+function isEditing() {
+  const el = document.activeElement;
+  return editorPressed || Boolean(el && editorRoot.contains(el) &&
+    (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || ["text", "number", "color"].includes(el.type)));
+}
+
 async function syncSelectedClipEffects(force = false) {
-  if (isSyncing) return;
+  if (isSyncing || (!force && isEditing())) return;
   isSyncing = true;
   try {
-    if (!force) {
-      const sig = await new Promise((resolve) => {
-        csInterface.evalScript("nugrahaveGetSelectionSignature()", (r) => resolve(r || ""));
-      });
-      if (sig === lastSignature) return;
-      lastSignature = sig;
-    }
-
     const res = await evalHost("nugrahaveGetSelectedEffects()");
-    if (!res || !res.ok) lastSignature = "";
+    // Bandingkan seluruh nilai, sehingga perubahan dari Effect Controls ikut terbaca
+    const snapshot = JSON.stringify(res);
+    if (!force && (snapshot === lastSignature || isEditing())) return;
+    lastSignature = snapshot;
+    const scroller = editorRoot.scrollHeight > editorRoot.clientHeight ? editorRoot : editorRoot.parentElement;
+    const top = scroller.scrollTop;
     renderEffectsData(res);
+    scroller.scrollTop = top;
   } finally {
     isSyncing = false;
   }
