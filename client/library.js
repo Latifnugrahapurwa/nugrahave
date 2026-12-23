@@ -152,7 +152,7 @@ function removeFolder(folder) {
 
 async function renderPreviews(folder, onlyMissing) {
   if (busy) return;
-  const list = allPresets.filter((p) => inside(p, folder) && p.type === "mogrt" &&
+  const list = allPresets.filter((p) => (folder === "ALL" || inside(p, folder)) && p.type === "mogrt" &&
     (!onlyMissing || previewState(p) !== "ok"));
   if (!list.length) {
     setStatus("Tidak ada pratinjau yang perlu dirender.");

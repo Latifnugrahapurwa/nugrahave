@@ -2,6 +2,13 @@ function renderSidebarAndGrid() {
   const q = (searchInputEl.value || "").toLowerCase().trim();
   renderTree(q);
 
+  const pending = allPresets.filter((p) => p.type === "mogrt" && previewState(p) !== "ok").length;
+  const renderAllBtn = document.getElementById("renderAllBtn");
+  renderAllBtn.hidden = !pending;
+  renderAllBtn.textContent = `Render ${pending}`;
+  renderAllBtn.title = "Render semua pratinjau yang belum ada";
+  renderAllBtn.onclick = () => renderPreviews("ALL", true);
+
   const filtered = allPresets.filter((p) => {
     const okFolder = selectedFolder === "ALL" || inside(p, selectedFolder);
     const okQ = !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q);
