@@ -714,7 +714,7 @@
       var data = JSON.parse(payloadJson);
       var clip = getActiveSequence().getSelection()[0];
       prop = clip.components[data.componentIndex].properties[data.propertyIndex];
-      entry = { clip: clip.nodeId, comp: data.componentIndex, prop: data.propertyIndex, before: readProp(prop), time: new Date().getTime() };
+      entry = { group: data.group, clip: clip.nodeId, comp: data.componentIndex, prop: data.propertyIndex, before: readProp(prop), time: new Date().getTime() };
     } catch (_) {}
     var result = setProperty(payloadJson);
     if (entry) {
@@ -753,10 +753,15 @@
       var entry = from[from.length - 1];
       var clip = findClipById(getActiveSequence(), entry.clip);
       if (!clip) return toJson({ ok: false, error: "Klipnya tidak ada di sequence aktif." });
-      writeProp(clip.components[entry.comp].properties[entry.prop], direction === "redo" ? entry.after : entry.before);
-      from.pop();
-      entry.time = 0;
-      to.push(entry);
+      // Perubahan satu kelompok (mis. dua parameter Blend Mode) dibatalkan bersamaan
+      var group = entry.group;
+      do {
+        entry = from[from.length - 1];
+        writeProp(clip.components[entry.comp].properties[entry.prop], direction === "redo" ? entry.after : entry.before);
+        from.pop();
+        entry.time = 0;
+        to.push(entry);
+      } while (group && from.length && from[from.length - 1].group === group);
       return toJson({ ok: true });
     } catch (e) {
       return toJson({ ok: false, error: e.toString() });

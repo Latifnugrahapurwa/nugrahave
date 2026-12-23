@@ -28,6 +28,11 @@ let frameInfo = null;
 const blendRows = new Map();
 
 // Angka yang disimpan Premiere = posisi di menu, garis pemisah ikut dihitung
+// Parameter pertama (yang mengatur gambar) dinomori urut abjad; Subtract & Divide di akhir
+const RENDER_CODES = ["Color", "Color Burn", "Color Dodge", "Darken", "Darker Color", "Difference", "Dissolve",
+  "Exclusion", "Hard Light", "Hard Mix", "Hue", "Lighten", "Lighter Color", "Linear Burn", "Linear Dodge (Add)",
+  "Linear Light", "Luminosity", "Multiply", "Normal", "Overlay", "Pin Light", "Saturation", "Screen",
+  "Soft Light", "Vivid Light", "Subtract", "Divide"];
 // Urutan tampilan sama seperti Effect Controls
 const BLEND_GROUPS = [
   ["Normal", "Dissolve"],
@@ -54,9 +59,19 @@ function buildBlendSelect(compIndex, prop, resetBtn) {
     names.forEach((name) => addOption(name, false));
   });
   const initial = String(prop.value);
-  const apply = (value) => {
+  // Isi dua parameter: yang pertama untuk gambar, yang kedua untuk nama di Effect Controls
+  const apply = async (value) => {
     select.value = value;
-    pushPropertyValue(compIndex, prop.index, "number", Number(value));
+    const name = select.options[select.selectedIndex].textContent;
+    const first = blendRows.get(compIndex);
+    const group = `blend-${Date.now()}`;
+    const writes = [[first && first.index, RENDER_CODES.indexOf(name)], [prop.index, Number(value)]];
+    for (const [propertyIndex, code] of writes) {
+      if (propertyIndex === undefined || code < 0) continue;
+      const payload = escapeJsString(JSON.stringify({ componentIndex: compIndex, propertyIndex, kind: "number", value: code, group }));
+      const res = await evalHost(`nugrahaveSetEffectProperty('${payload}')`);
+      if (!res || !res.ok) return setStatus(`Gagal update: ${(res && res.error) || "Error"}`);
+    }
   };
   select.value = initial;
   select.addEventListener("change", () => apply(select.value));
@@ -213,13 +228,8 @@ function buildPropertyRow(compIndex, prop) {
     // Parameter pertama tidak dipakai Premiere; sembunyikan saat yang kedua (asli) muncul
     const first = blendRows.get(compIndex);
     if (first) first.row.style.display = "none";
-    else blendRows.set(compIndex, { row, value: prop.value });
+    else blendRows.set(compIndex, { row, index: prop.index });
     control.appendChild(buildBlendSelect(compIndex, prop, resetBtn));
-    if (first) {
-      // Sementara: angka mentah kedua parameter, untuk mencari penomoran yang dipakai gambar
-      control.appendChild(Object.assign(document.createElement("span"),
-        { className: "muted", textContent: ` A=${first.value} B=${prop.value}` }));
-    }
   } else if (prop.kind === "number") {
     const valRounded = round2(prop.value);
     const range = document.createElement("input");
