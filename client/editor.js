@@ -25,6 +25,50 @@ async function pushPropertyValue(compIndex, propIndex, kind, value, field) {
 }
 
 let frameInfo = null;
+const blendShown = new Set();
+
+// Angka yang disimpan Premiere: urut abjad (Normal = 18), Subtract & Divide di akhir
+const BLEND_VALUES = ["Color", "Color Burn", "Color Dodge", "Darken", "Darker Color", "Difference", "Dissolve",
+  "Exclusion", "Hard Light", "Hard Mix", "Hue", "Lighten", "Lighter Color", "Linear Burn", "Linear Dodge (Add)",
+  "Linear Light", "Luminosity", "Multiply", "Normal", "Overlay", "Pin Light", "Saturation", "Screen",
+  "Soft Light", "Vivid Light", "Subtract", "Divide"];
+// Urutan tampilan sama seperti Effect Controls
+const BLEND_GROUPS = [
+  ["Normal", "Dissolve"],
+  ["Darken", "Multiply", "Color Burn", "Linear Burn", "Darker Color"],
+  ["Lighten", "Screen", "Color Dodge", "Linear Dodge (Add)", "Lighter Color"],
+  ["Overlay", "Soft Light", "Hard Light", "Vivid Light", "Linear Light", "Pin Light", "Hard Mix"],
+  ["Difference", "Exclusion", "Subtract", "Divide"],
+  ["Hue", "Saturation", "Color", "Luminosity"]
+];
+
+function buildBlendSelect(compIndex, prop, resetBtn) {
+  const select = document.createElement("select");
+  select.className = "blend-select";
+  BLEND_GROUPS.forEach((names, g) => {
+    if (g) {
+      const line = document.createElement("option");
+      line.disabled = true;
+      line.textContent = "──────────";
+      select.appendChild(line);
+    }
+    names.forEach((name) => {
+      const option = document.createElement("option");
+      option.value = String(BLEND_VALUES.indexOf(name));
+      option.textContent = name;
+      select.appendChild(option);
+    });
+  });
+  const initial = String(prop.value);
+  const apply = (value) => {
+    select.value = value;
+    pushPropertyValue(compIndex, prop.index, "number", Number(value));
+  };
+  select.value = initial;
+  select.addEventListener("change", () => apply(select.value));
+  resetBtn.addEventListener("click", () => apply(initial));
+  return select;
+}
 
 // Premiere menyimpan titik sebagai pecahan (0,5 = tengah); ini pengali ke piksel
 function pixelScale(prop) {
@@ -170,6 +214,11 @@ function buildPropertyRow(compIndex, prop) {
     cb.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "boolean", cb.checked));
     resetBtn.addEventListener("click", () => { cb.checked = Boolean(initialValue); pushPropertyValue(compIndex, prop.index, "boolean", cb.checked); });
     control.appendChild(cb);
+  } else if (prop.kind === "number" && prop.displayName === "Blend Mode") {
+    // Komponen Opacity punya parameter Blend Mode kedua yang tidak dipakai di Effect Controls
+    if (blendShown.has(compIndex)) row.style.display = "none";
+    blendShown.add(compIndex);
+    control.appendChild(buildBlendSelect(compIndex, prop, resetBtn));
   } else if (prop.kind === "number") {
     const valRounded = round2(prop.value);
     const range = document.createElement("input");
@@ -267,6 +316,7 @@ function buildPropertyRow(compIndex, prop) {
 
 function renderEffectsData(res) {
   frameInfo = res.frame || null;
+  blendShown.clear();
   const labelEl = document.getElementById("selectedClipLabel");
   const indicatorEl = document.getElementById("syncIndicator");
   const containerEl = document.getElementById("effectsContainer");

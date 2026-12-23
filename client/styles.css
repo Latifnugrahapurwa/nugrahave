@@ -148,3 +148,4 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .prop-control input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: #4a4a4a; border-radius: 1px; }
 .prop-control input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; margin-top: -4px; box-sizing: border-box; border-radius: 50%; background: #1d1d1d; border: 1.5px solid #b8b8b8; }
 .prop-control input[type="range"]:hover::-webkit-slider-thumb, .prop-control input[type="range"]:active::-webkit-slider-thumb { border-color: #2d8ceb; }
+.blend-select { min-width: 170px; background: #141414; color: #e2e2e2; border: 1px solid #333; border-radius: 4px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
