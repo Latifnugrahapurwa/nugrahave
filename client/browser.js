@@ -32,6 +32,13 @@ function renderSidebarAndGrid() {
     const previewBox = document.createElement("div");
     previewBox.className = "preview-box";
     buildPreview(previewBox, card, preset);
+    const state = preset.type === "mogrt" ? previewState(preset) : "ok";
+    if (state !== "ok") {
+      const badge = document.createElement("span");
+      badge.className = "preview-badge";
+      badge.textContent = state === "stale" ? "Perlu dirender ulang" : "Belum dirender";
+      previewBox.appendChild(badge);
+    }
 
     const overlay = document.createElement("div");
     overlay.className = "add-overlay";
@@ -108,6 +115,8 @@ importBtnEl.addEventListener("click", async () => {
     selectedFolder = "ALL";
     loadPresets();
     setStatus(`${added} preset diimpor, ${skipped} duplikat dilewati.`);
+    // Tawarkan render (ada konfirmasi) untuk folder yang baru diimpor
+    if (added) await renderPreviews(found[0].folderName.split("/")[0], true);
   } catch (e) {
     setStatus(`Gagal impor: ${e.message}`);
   }

@@ -153,7 +153,7 @@ function removeFolder(folder) {
 async function renderPreviews(folder, onlyMissing) {
   if (busy) return;
   const list = allPresets.filter((p) => inside(p, folder) && p.type === "mogrt" &&
-    (!onlyMissing || !fs.existsSync(renderedPath(p))));
+    (!onlyMissing || previewState(p) !== "ok"));
   if (!list.length) {
     setStatus("Tidak ada pratinjau yang perlu dirender.");
     return;
@@ -178,6 +178,7 @@ async function renderPreviews(folder, onlyMissing) {
     try {
       if (!res || !res.ok) throw new Error((res && res.error) || "Gagal merender.");
       await buildSprite(frames, output);
+      fs.writeFileSync(`${output}.key`, fileKey(preset.assetPath));
     } catch (e) {
       error = e.message;
       break;

@@ -356,6 +356,16 @@
     return hit;
   }
 
+  // Penanda lama yang tertinggal di timeline tidak boleh ikut terpilih
+  function wasThere(nodeId) {
+    var before = $.global.nugrahaveBefore;
+    if (!before) return false;
+    for (var i = 0; i < before.clips.length; i++) {
+      if (before.clips[i].id === nodeId) return true;
+    }
+    return false;
+  }
+
   $.global.nugrahaveReplaceMarker = function (payloadJson) {
     try {
       var payload = JSON.parse(payloadJson);
@@ -365,7 +375,7 @@
       for (var t = 0; t < seq.videoTracks.numTracks && !marker; t++) {
         var clips = seq.videoTracks[t].clips;
         for (var i = 0; i < clips.numItems; i++) {
-          if (String(clips[i].name).indexOf(payload.marker) === 0) { marker = clips[i]; track = t; break; }
+          if (String(clips[i].name).indexOf(payload.marker) === 0 && !wasThere(clips[i].nodeId)) { marker = clips[i]; track = t; break; }
         }
       }
       if (!marker) return toJson({ ok: false, notFound: true });

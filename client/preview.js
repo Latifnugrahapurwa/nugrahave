@@ -134,6 +134,23 @@ let focusFolder = "";
 let busy = false;
 let menuEl = null;
 
+// Kunci cache: berubah jika file sumber diganti
+const fileKey = (file) => {
+  const stat = fs.statSync(file);
+  return `${stat.size}-${Math.round(stat.mtimeMs)}`;
+};
+
+// "ok", "stale" (preset berubah), atau "none"
+function previewState(preset) {
+  const output = renderedPath(preset);
+  if (!fs.existsSync(output)) return "none";
+  try {
+    return fs.readFileSync(`${output}.key`, "utf8") === fileKey(preset.assetPath) ? "ok" : "stale";
+  } catch (_) {
+    return "ok";
+  }
+}
+
 const renderedPath = (p) => previewLocation === "beside"
   ? p.assetPath.slice(0, -path.extname(p.assetPath).length) + ".sprite.jpg"
   : path.join(previewsDir, `${safeName(p.id)}.sprite.jpg`);

@@ -13,22 +13,53 @@ dragToggleEl.addEventListener("change", () => {
     : "Seret nonaktif. Klik dua kali atau + Add untuk memasang di playhead.");
 });
 
-// Gambar penanda bernama unik; Premiere menjatuhkannya tepat di posisi kursor
+// AVI Motion JPEG sederhana: satu frame diulang sepanjang durasi preset
+function buildAvi(jpeg, frames, fps, width, height) {
+  const u32 = (...values) => {
+    const b = Buffer.alloc(values.length * 4);
+    values.forEach((v, i) => b.writeUInt32LE(v >>> 0, i * 4));
+    return b;
+  };
+  const tag = (t) => Buffer.from(t, "ascii");
+  const chunk = (id, data) => Buffer.concat([tag(id), u32(data.length), data, Buffer.alloc(data.length % 2)]);
+  const list = (type, parts) => chunk("LIST", Buffer.concat([tag(type), ...parts]));
+  const size = jpeg.length;
+  const avih = u32(Math.round(1e6 / fps), size * fps, 0, 0x10, frames, 0, 1, size, width, height, 0, 0, 0, 0);
+  const strh = Buffer.concat([tag("vidsMJPG"), u32(0, 0, 0, 1, fps, 0, frames, size, 0xffffffff, 0, 0),
+    Buffer.from(new Uint16Array([width, height]).buffer)]);
+  const strf = Buffer.concat([u32(40, width, height, 0x00180001), tag("MJPG"), u32(width * height * 3, 0, 0, 0, 0)]);
+  const frame = chunk("00dc", jpeg);
+  const index = [];
+  for (let i = 0; i < frames; i++) index.push(tag("00dc"), u32(0x10, 4 + i * frame.length, size));
+  const body = Buffer.concat([
+    tag("AVI "),
+    list("hdrl", [chunk("avih", avih), list("strl", [chunk("strh", strh), chunk("strf", strf)])]),
+    list("movi", new Array(frames).fill(frame)),
+    chunk("idx1", Buffer.concat(index))
+  ]);
+  return Buffer.concat([tag("RIFF"), u32(body.length), body]);
+}
+
+// Penanda video sepanjang durasi preset, disimpan di cache dan dipakai ulang
 function createMarker(preset) {
-  const marker = `__nugrahave_drop_${Date.now()}`;
-  const file = path.join(dataDir, "drop", `${marker}.png`);
-  const canvas = document.createElement("canvas");
-  canvas.width = 640;
-  canvas.height = 360;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#1c5fa8";
-  ctx.fillRect(0, 0, 640, 360);
-  ctx.fillStyle = "#fff";
-  ctx.font = "bold 32px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(preset.name, 320, 190);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, Buffer.from(canvas.toDataURL("image/png").split(",")[1], "base64"));
+  const marker = `__nugrahave_drop_${safeName(preset.id)}_${fileKey(preset.assetPath)}`;
+  const file = path.join(dataDir, "cache", "markers", `${marker}.avi`);
+  if (!fs.existsSync(file)) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#1c5fa8";
+    ctx.fillRect(0, 0, 320, 180);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(preset.name, 160, 96);
+    const jpeg = Buffer.from(canvas.toDataURL("image/jpeg", 0.7).split(",")[1], "base64");
+    const frames = Math.max(1, Math.round((mogrtInfo(preset.assetPath).duration || 5) * 25));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, buildAvi(jpeg, frames, 25, 320, 180));
+  }
   return { marker, file };
 }
 
