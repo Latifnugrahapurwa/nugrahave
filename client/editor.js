@@ -24,6 +24,18 @@ async function pushPropertyValue(compIndex, propIndex, kind, value, field) {
   if (!res || !res.ok) setStatus(`Gagal update: ${(res && res.error) || "Error"}`);
 }
 
+let frameInfo = null;
+
+// Premiere menyimpan titik sebagai pecahan (0,5 = tengah); ini pengali ke piksel
+function pixelScale(prop) {
+  const name = prop.displayName.toLowerCase();
+  const normalized = Math.abs(prop.value[0]) <= 10 && Math.abs(prop.value[1]) <= 10;
+  if (!frameInfo || !normalized || !/position|anchor/.test(name)) return [1, 1];
+  // Anchor Point dihitung dari ukuran file sumber, Position dari ukuran sequence
+  if (name.includes("anchor") && frameInfo.sourceWidth) return [frameInfo.sourceWidth, frameInfo.sourceHeight];
+  return [frameInfo.width || 1, frameInfo.height || 1];
+}
+
 function buildPropertyRow(compIndex, prop) {
   const row = document.createElement("div");
   row.className = "prop-row" + (prop.kind === "mogrt_text" ? " stacked" : "");
@@ -216,16 +228,20 @@ function buildPropertyRow(compIndex, prop) {
   } else if (prop.kind === "point2d" || (prop.kind === "array" && prop.value.length === 2)) {
     const group = document.createElement("div");
     group.className = "vec-group";
+    const [sx, sy] = pixelScale(prop);
+    const inPixels = sx !== 1;
+    const show = (value, factor) => String(inPixels ? Math.round(value * factor * 10) / 10 : round2(value));
     const xInp = document.createElement("input");
-    xInp.type = "number"; xInp.step = "0.01"; xInp.value = String(round2(prop.value[0]));
     const yInp = document.createElement("input");
-    yInp.type = "number"; yInp.step = "0.01"; yInp.value = String(round2(prop.value[1]));
-    const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [Number(xInp.value) || 0, Number(yInp.value) || 0]);
+    [xInp, yInp].forEach((inp) => { inp.type = "number"; inp.step = inPixels ? "1" : "0.01"; });
+    xInp.value = show(prop.value[0], sx);
+    yInp.value = show(prop.value[1], sy);
+    const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [(Number(xInp.value) || 0) / sx, (Number(yInp.value) || 0) / sy]);
     xInp.addEventListener("change", sendVec);
     yInp.addEventListener("change", sendVec);
     resetBtn.addEventListener("click", () => {
-      xInp.value = String(round2(initialValue[0]));
-      yInp.value = String(round2(initialValue[1]));
+      xInp.value = show(initialValue[0], sx);
+      yInp.value = show(initialValue[1], sy);
       sendVec();
     });
     group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "X" }));
@@ -250,6 +266,7 @@ function buildPropertyRow(compIndex, prop) {
 }
 
 function renderEffectsData(res) {
+  frameInfo = res.frame || null;
   const labelEl = document.getElementById("selectedClipLabel");
   const indicatorEl = document.getElementById("syncIndicator");
   const containerEl = document.getElementById("effectsContainer");

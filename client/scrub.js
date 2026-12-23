@@ -24,7 +24,7 @@
     const startX = e.clientX;
     // Position memakai pecahan frame, jadi butuh langkah yang jauh lebih halus
     const isVector = Boolean(input.closest(".vec-group"));
-    const base = isVector ? 0.001 : Number(input.step) || 1;
+    const base = isVector && Number(input.step) < 1 ? 0.001 : Number(input.step) || 1;
     let value = start;
     let lastX = startX;
     let moved = false;

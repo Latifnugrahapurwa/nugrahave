@@ -762,4 +762,24 @@
       return toJson({ ok: false, error: e.toString() });
     }
   };
+
+  // ---- Ukuran frame & sumber, untuk menampilkan Position/Anchor Point dalam piksel
+  var getEffects = $.global.nugrahaveGetSelectedEffects;
+  $.global.nugrahaveGetSelectedEffects = function () {
+    var raw = getEffects.apply(this, arguments);
+    try {
+      var res = JSON.parse(raw);
+      var seq = getActiveSequence();
+      var frame = { width: Number(seq.frameSizeHorizontal), height: Number(seq.frameSizeVertical) };
+      try {
+        var meta = seq.getSelection()[0].projectItem.getProjectMetadata();
+        var size = /VideoInfo>\s*(\d+)\s*x\s*(\d+)/.exec(meta);
+        if (size) { frame.sourceWidth = Number(size[1]); frame.sourceHeight = Number(size[2]); }
+      } catch (_) {}
+      res.frame = frame;
+      return toJson(res);
+    } catch (e) {
+      return raw;
+    }
+  };
 })();
