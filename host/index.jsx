@@ -370,11 +370,6 @@
       }
       if (!marker) return toJson({ ok: false, notFound: true });
 
-      var hit = overwrittenTracks(seq);
-      if (hit.length) {
-        return toJson({ ok: false, error: "Drop menimpa klip di " + hit[0] + ". Tekan Ctrl+Z sekali, lalu lepas di area yang kosong." });
-      }
-
       var dropped = track;
       var ticks = marker.start.ticks;
       var from = marker.start.seconds;
@@ -387,8 +382,6 @@
       } catch (_) {}
 
       var to = from + (Number(payload.duration) || 10);
-      if (!isFree(seq.videoTracks[track], from, to)) track = findVideoTrack(seq, from, to, false);
-      if (track < 0) return toJson({ ok: false, error: NO_TRACK });
       var audio = findAudioTrack(seq, from, to);
       if (audio < 0) return toJson({ ok: false, error: NO_AUDIO });
       var clip = seq.importMGT(payload.assetPath, ticks, track, audio);
@@ -399,7 +392,6 @@
         if (placed[p].id === clip.nodeId) actual = placed[p].track;
       }
       var note = "";
-      if (track !== dropped) note = " Dipindah dari V" + (dropped + 1) + " karena durasinya menabrak klip berikutnya.";
       if (actual !== track) note += " Premiere menaruhnya di V" + (actual + 1) + ", bukan V" + (track + 1) + ".";
       return toJson({ ok: true, message: "MOGRT dipasang di V" + (actual + 1) + " @ " + from.toFixed(2) + "s." + note });
     } catch (e) {
