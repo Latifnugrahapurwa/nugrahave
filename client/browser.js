@@ -7,7 +7,10 @@ function renderSidebarAndGrid() {
   renderAllBtn.hidden = !pending;
   renderAllBtn.textContent = `Render ${pending}`;
   renderAllBtn.title = "Render semua pratinjau yang belum ada";
-  renderAllBtn.onclick = () => renderPreviews("ALL", true);
+  renderAllBtn.onclick = () => {
+    if (!findAerender()) return renderPreviews("ALL", true);
+    renderInBackground(allPresets.filter((p) => p.type === "mogrt" && previewState(p) !== "ok"));
+  };
 
   const filtered = allPresets.filter((p) => {
     const okFolder = selectedFolder === "ALL" || inside(p, selectedFolder);
@@ -39,6 +42,13 @@ function renderSidebarAndGrid() {
     const previewBox = document.createElement("div");
     previewBox.className = "preview-box";
     buildPreview(previewBox, card, preset);
+    if (preset.type === "mogrt") {
+      card.title = "Klik kanan: render pratinjau di latar belakang (After Effects)";
+      card.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        renderInBackground([preset]);
+      });
+    }
     const state = preset.type === "mogrt" ? previewState(preset) : "ok";
     if (state !== "ok") {
       const badge = document.createElement("span");
