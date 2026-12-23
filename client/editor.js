@@ -25,13 +25,9 @@ async function pushPropertyValue(compIndex, propIndex, kind, value, field) {
 }
 
 let frameInfo = null;
-const blendShown = new Set();
+const blendRows = new Map();
 
-// Angka yang disimpan Premiere: urut abjad (Normal = 18), Subtract & Divide di akhir
-const BLEND_VALUES = ["Color", "Color Burn", "Color Dodge", "Darken", "Darker Color", "Difference", "Dissolve",
-  "Exclusion", "Hard Light", "Hard Mix", "Hue", "Lighten", "Lighter Color", "Linear Burn", "Linear Dodge (Add)",
-  "Linear Light", "Luminosity", "Multiply", "Normal", "Overlay", "Pin Light", "Saturation", "Screen",
-  "Soft Light", "Vivid Light", "Subtract", "Divide"];
+// Angka yang disimpan Premiere = posisi di menu, garis pemisah ikut dihitung
 // Urutan tampilan sama seperti Effect Controls
 const BLEND_GROUPS = [
   ["Normal", "Dissolve"],
@@ -45,19 +41,17 @@ const BLEND_GROUPS = [
 function buildBlendSelect(compIndex, prop, resetBtn) {
   const select = document.createElement("select");
   select.className = "blend-select";
+  let index = 0;
+  const addOption = (text, disabled) => {
+    const option = document.createElement("option");
+    option.value = String(index++);
+    option.textContent = text;
+    option.disabled = disabled;
+    select.appendChild(option);
+  };
   BLEND_GROUPS.forEach((names, g) => {
-    if (g) {
-      const line = document.createElement("option");
-      line.disabled = true;
-      line.textContent = "──────────";
-      select.appendChild(line);
-    }
-    names.forEach((name) => {
-      const option = document.createElement("option");
-      option.value = String(BLEND_VALUES.indexOf(name));
-      option.textContent = name;
-      select.appendChild(option);
-    });
+    if (g) addOption("──────────", true);
+    names.forEach((name) => addOption(name, false));
   });
   const initial = String(prop.value);
   const apply = (value) => {
@@ -216,16 +210,10 @@ function buildPropertyRow(compIndex, prop) {
     control.appendChild(cb);
   } else if (prop.kind === "number" && prop.displayName === "Blend Mode") {
     // Komponen Opacity punya parameter Blend Mode kedua yang tidak dipakai di Effect Controls
-    // Mode uji: tampilkan kedua parameter beserta angka mentahnya
-    const which = blendShown.has(compIndex) ? "B" : "A";
-    blendShown.add(compIndex);
-    const select = buildBlendSelect(compIndex, prop, resetBtn);
-    const code = document.createElement("span");
-    code.className = "muted";
-    code.textContent = ` ${which}: kode ${prop.value}`;
-    select.addEventListener("change", () => { code.textContent = ` ${which}: kode ${select.value}`; });
-    control.appendChild(select);
-    control.appendChild(code);
+    // Parameter pertama tidak dipakai Premiere; sembunyikan saat yang kedua (asli) muncul
+    if (blendRows.has(compIndex)) blendRows.get(compIndex).style.display = "none";
+    else blendRows.set(compIndex, row);
+    control.appendChild(buildBlendSelect(compIndex, prop, resetBtn));
   } else if (prop.kind === "number") {
     const valRounded = round2(prop.value);
     const range = document.createElement("input");
@@ -323,7 +311,7 @@ function buildPropertyRow(compIndex, prop) {
 
 function renderEffectsData(res) {
   frameInfo = res.frame || null;
-  blendShown.clear();
+  blendRows.clear();
   const labelEl = document.getElementById("selectedClipLabel");
   const indicatorEl = document.getElementById("syncIndicator");
   const containerEl = document.getElementById("effectsContainer");
