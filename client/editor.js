@@ -211,9 +211,15 @@ function buildPropertyRow(compIndex, prop) {
   } else if (prop.kind === "number" && prop.displayName === "Blend Mode") {
     // Komponen Opacity punya parameter Blend Mode kedua yang tidak dipakai di Effect Controls
     // Parameter pertama tidak dipakai Premiere; sembunyikan saat yang kedua (asli) muncul
-    if (blendRows.has(compIndex)) blendRows.get(compIndex).style.display = "none";
-    else blendRows.set(compIndex, row);
+    const first = blendRows.get(compIndex);
+    if (first) first.row.style.display = "none";
+    else blendRows.set(compIndex, { row, value: prop.value });
     control.appendChild(buildBlendSelect(compIndex, prop, resetBtn));
+    if (first) {
+      // Sementara: angka mentah kedua parameter, untuk mencari penomoran yang dipakai gambar
+      control.appendChild(Object.assign(document.createElement("span"),
+        { className: "muted", textContent: ` A=${first.value} B=${prop.value}` }));
+    }
   } else if (prop.kind === "number") {
     const valRounded = round2(prop.value);
     const range = document.createElement("input");
