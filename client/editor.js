@@ -163,8 +163,14 @@ function buildPropertyRow(compIndex, prop) {
     const range = document.createElement("input");
     range.type = "range";
     const isOpacity = prop.displayName.toLowerCase().includes("opacity");
-    range.min = String(Math.min(isOpacity ? 0 : -100, valRounded));
-    range.max = String(Math.max(isOpacity ? 100 : 400, valRounded));
+    // Rentang sesuai jenis parameter, agar slider tidak terlalu sensitif
+    const lower = prop.displayName.toLowerCase();
+    const [low, high] = isOpacity ? [0, 100]
+      : lower.includes("rotation") ? [-180, 180]
+      : lower.includes("scale") ? [0, 200]
+      : [-100, 200];
+    range.min = String(Math.min(low, valRounded));
+    range.max = String(Math.max(high, valRounded));
     range.step = "0.5";
     range.value = String(valRounded);
 
@@ -214,7 +220,7 @@ function buildPropertyRow(compIndex, prop) {
     xInp.type = "number"; xInp.step = "0.01"; xInp.value = String(round2(prop.value[0]));
     const yInp = document.createElement("input");
     yInp.type = "number"; yInp.step = "0.01"; yInp.value = String(round2(prop.value[1]));
-    const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [round2(xInp.value), round2(yInp.value)]);
+    const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [Number(xInp.value) || 0, Number(yInp.value) || 0]);
     xInp.addEventListener("change", sendVec);
     yInp.addEventListener("change", sendVec);
     resetBtn.addEventListener("click", () => {

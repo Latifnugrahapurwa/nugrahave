@@ -139,3 +139,8 @@ body { margin: 0; background: #1d1d1d; color: #dcdcdc; display: flex; flex-direc
 #renderAllBtn { flex-shrink: 0; margin-right: 8px; padding: 2px 8px; }
 #renderAllBtn[hidden] { display: none; }
 .chev { cursor: pointer; width: 16px; text-align: center; }
+.prop-control input[type="number"] { cursor: ew-resize; }
+.prop-control input[type="number"]:focus { cursor: text; }
+.prop-control input[type="number"]::-webkit-inner-spin-button, .prop-control input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.prop-control input[type="range"] { height: 18px; cursor: pointer; }
+body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: none; }
