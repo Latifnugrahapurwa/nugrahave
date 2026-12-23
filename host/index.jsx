@@ -688,4 +688,78 @@
       return toJson({ ok: false, error: e.toString() });
     }
   };
+
+  // ---- Riwayat undo/redo: perubahan lewat skrip tidak tercatat di undo Premiere
+  var undoStack = [], redoStack = [];
+
+  function readProp(prop) {
+    try {
+      if (typeof prop.getColorValue === "function") {
+        var argb = prop.getColorValue();
+        if (argb && argb.length === 4) return { color: [argb[0], argb[1], argb[2], argb[3]] };
+      }
+    } catch (_) {}
+    return { value: prop.getValue() };
+  }
+
+  function writeProp(prop, saved) {
+    if (saved.color) prop.setColorValue(saved.color[0], saved.color[1], saved.color[2], saved.color[3], true);
+    else prop.setValue(saved.value, true);
+  }
+
+  var setProperty = $.global.nugrahaveSetEffectProperty;
+  $.global.nugrahaveSetEffectProperty = function (payloadJson) {
+    var entry = null, prop = null;
+    try {
+      var data = JSON.parse(payloadJson);
+      var clip = getActiveSequence().getSelection()[0];
+      prop = clip.components[data.componentIndex].properties[data.propertyIndex];
+      entry = { clip: clip.nodeId, comp: data.componentIndex, prop: data.propertyIndex, before: readProp(prop), time: new Date().getTime() };
+    } catch (_) {}
+    var result = setProperty(payloadJson);
+    if (entry) {
+      try {
+        entry.after = readProp(prop);
+        var last = undoStack[undoStack.length - 1];
+        // Geseran beruntun pada parameter yang sama dihitung satu langkah
+        if (last && last.clip === entry.clip && last.comp === entry.comp && last.prop === entry.prop && entry.time - last.time < 1000) {
+          last.after = entry.after;
+          last.time = entry.time;
+        } else {
+          undoStack.push(entry);
+          if (undoStack.length > 100) undoStack.shift();
+        }
+        redoStack = [];
+      } catch (_) {}
+    }
+    return result;
+  };
+
+  function findClipById(seq, nodeId) {
+    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+      var clips = seq.videoTracks[t].clips;
+      for (var i = 0; i < clips.numItems; i++) {
+        if (clips[i].nodeId === nodeId) return clips[i];
+      }
+    }
+    return null;
+  }
+
+  $.global.nugrahaveHistory = function (direction) {
+    try {
+      var from = direction === "redo" ? redoStack : undoStack;
+      var to = direction === "redo" ? undoStack : redoStack;
+      if (!from.length) return toJson({ ok: false, error: "Tidak ada perubahan untuk di-" + direction + "." });
+      var entry = from[from.length - 1];
+      var clip = findClipById(getActiveSequence(), entry.clip);
+      if (!clip) return toJson({ ok: false, error: "Klipnya tidak ada di sequence aktif." });
+      writeProp(clip.components[entry.comp].properties[entry.prop], direction === "redo" ? entry.after : entry.before);
+      from.pop();
+      entry.time = 0;
+      to.push(entry);
+      return toJson({ ok: true });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
 })();
