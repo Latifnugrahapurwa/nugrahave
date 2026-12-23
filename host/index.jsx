@@ -439,6 +439,62 @@
     }
   };
 
+  $.global.nugrahaveListFx = function () {
+    try {
+      app.enableQE();
+      var toList = function (list) {
+        var out = [];
+        for (var i = 0; i < list.length; i++) out.push(String(list[i]));
+        return out;
+      };
+      return toJson({ ok: true, effects: toList(qe.project.getVideoEffectList()), transitions: toList(qe.project.getVideoTransitionList()) });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
+  // Item QE menghitung celah kosong sebagai item, jadi cocokkan lewat waktu mulai
+  function findQeClip(qeTrack, startTicks) {
+    for (var i = 0; i < qeTrack.numItems; i++) {
+      var item = qeTrack.getItemAt(i);
+      if (item && item.type !== "Empty" && String(item.start.ticks) === String(startTicks)) return item;
+    }
+    return null;
+  }
+
+  $.global.nugrahaveApplyFx = function (payloadJson) {
+    try {
+      var data = JSON.parse(payloadJson);
+      var seq = getActiveSequence();
+      var selection = seq ? seq.getSelection() : null;
+      if (!selection || !selection.length) return toJson({ ok: false, error: "Pilih klip video di Timeline." });
+      app.enableQE();
+      var qeSeq = qe.project.getActiveSequence();
+      var fx = data.kind === "transition"
+        ? qe.project.getVideoTransitionByName(data.name)
+        : qe.project.getVideoEffectByName(data.name);
+      if (!fx) return toJson({ ok: false, error: "Efek tidak ditemukan." });
+      var count = 0;
+      for (var s = 0; s < selection.length; s++) {
+        for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+          var clips = seq.videoTracks[t].clips;
+          for (var c = 0; c < clips.numItems; c++) {
+            if (clips[c].nodeId !== selection[s].nodeId) continue;
+            var target = findQeClip(qeSeq.getVideoTrackAt(t), clips[c].start.ticks);
+            if (!target) continue;
+            if (data.kind === "transition") target.addTransition(fx, data.atStart);
+            else target.addVideoEffect(fx);
+            count++;
+          }
+        }
+      }
+      if (!count) return toJson({ ok: false, error: "Tidak ada klip video yang cocok." });
+      return toJson({ ok: true, count: count });
+    } catch (e) {
+      return toJson({ ok: false, error: e.toString() });
+    }
+  };
+
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
       var payload = JSON.parse(payloadJson);

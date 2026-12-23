@@ -11,6 +11,7 @@
     <div class="tabs" role="tablist">
       <button id="tabPresets" class="tab active" role="tab" aria-selected="true">Browse</button>
       <button id="tabEffects" class="tab" role="tab" aria-selected="false">Edit</button>
+      <button id="tabFx" class="tab" role="tab">Effects</button>
     </div>
     <div class="topbar-actions">
       <button id="importBtn" class="btn btn-primary">+ Import Folder</button>
@@ -50,6 +51,15 @@
     <div id="effectsContainer" class="adobe-prop-scroll"></div>
   </section>
 
+  <section id="panelFx" class="panel">
+    <div class="fx-bar">
+      <select id="fxKind"><option value="effect">Video Effects</option><option value="transition">Video Transitions</option></select>
+      <select id="fxEdge"><option value="end">Akhir klip</option><option value="start">Awal klip</option></select>
+      <input id="fxSearch" type="search" placeholder="Cari efek..." />
+    </div>
+    <div id="fxGrid" class="fx-grid"></div>
+  </section>
+
   <footer id="statusBar" class="statusbar">Siap.</footer>
 
   <script src="./CSInterface.js"></script>
@@ -60,5 +70,6 @@
   <script src="./browser.js"></script>
   <script src="./editor.js"></script>
   <script src="./main.js"></script>
+  <script src="./effects.js"></script>
 </body>
 </html>
