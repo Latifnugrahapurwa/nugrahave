@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nugrahave 14.3.0</title>
+  <title>Nugrahave 14.4.0</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -44,6 +44,7 @@
         <div class="pane-header">
           <span id="activeFolderTitle" class="pane-title">Semua preset</span>
           <span id="activeFolderCount" class="pane-count"></span>
+          <button id="mapTimeline" class="btn" title="Petakan posisi waktu dan track Timeline untuk drag MOGRT">Kalibrasi</button>
           <input id="sizeInput" type="range" min="126" max="295" value="148" title="Ukuran pratinjau" aria-label="Ukuran kartu" />
         </div>
         <div id="presetList" class="preset-grid"></div>
@@ -81,13 +82,6 @@
       <button id="closeTool" aria-label="Tutup">×</button>
     </div>
     <div id="workArea"></div>
-  </section>
-  <section id="cursorBox" hidden aria-label="Drag MOGRT langsung">
-    <div class="cursorCard">
-      <strong>Timeline · MOGRT</strong>
-      <p id="cursorNote" role="status"></p>
-      <button class="btn" id="cursorStop">Batal</button>
-    </div>
   </section>
   <footer id="statusBar" role="status" aria-live="polite" class="statusbar">Siap.</footer>
 

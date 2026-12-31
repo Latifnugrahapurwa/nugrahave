@@ -1,22 +1,19 @@
-# Nugrahave 14.3.0 · Drag ke celah Timeline
+# Nugrahave 14.4 · Preview di Timeline asli
 
-## Cara memakai
+Drag MOGRT memakai overlay Windows. Tidak ada tab baru, duplikasi sequence, perubahan gembok, impor gambar sementara atau kotak drop. Tombol + dan klik ganda masih memakai playhead. Mode MP4/MOV terpisah dan tidak mendapat pemeriksaan ini.
 
-1. Simpan cadangan dan buka satu project. Hentikan playback. Pilih sequence asal lalu pastikan track tujuan tidak terkunci dan tidak di-mute.
-2. Tekan thumbnail MOGRT dan tahan sampai bingkai biru dan tab Timeline **NV Drop** aktif. Mulai menyeret dalam lima detik. Jika tab gagal terbuka atau mouse terlanjur bergerak, lepaskan dan periksa status.
-3. Lepaskan di celah pada track video yang sudah ada di **NV Drop**. Posisi awal mengikuti snapping dan tampilan waktu pada salinan. Zoom dan scroll dapat berbeda dari sequence asal. Hindari tombol modifier, tab lain dan area pembuat track baru. Esc untuk batal.
-4. Tunggu hingga sequence asal aktif kembali. Periksa status di bawah Browse. Pemasangan yang dibatalkan tidak dipindahkan ke track lain atau playhead. Tombol + dan klik ganda tetap memakai aturan playhead lama.
+## Kalibrasi
 
-## Cara kerja dan batas
+1. Buka salinan project untuk pengujian pertama. Hentikan playback. Pastikan V1 terlihat dan panel Timeline berada di satu monitor. Atur zoom dan scroll agar lokasi tujuan terlihat.
+2. Di Browse klik **Kalibrasi**. Tunggu petunjuk mengambang. Klik pada ruler waktu di kiri area klip, tunggu petunjuk berikutnya, lalu klik jauh di kanan pada tinggi yang sama. Gunakan dua titik yang benar-benar memindahkan playhead. Klik ini memindahkan playhead dan membatasi jangkauan horizontal drag. Hindari marker dan area di luar durasi yang dapat dijangkau.
+3. Saat layar sedikit meredup, klik garis batas bawah V1. Lanjutkan dari bawah ke atas dengan klik batas atas V1, batas atas V2 dan seterusnya. Boleh klik kanan untuk selesai setelah track tujuan dipetakan. Bila semua track dipetakan, pengaturan selesai otomatis. Esc membatalkan.
+4. Seret thumbnail ke bagian Timeline yang dipetakan. Awal blok mengikuti posisi horizontal mouse, dibulatkan ke frame terdekat. Label menampilkan nomor track, awal dan akhir relatif terhadap awal sequence dalam detik, serta durasi. Tanda > menunjukkan akhir di luar area pemetaan. Jika merah, geser ke celah lain. Lepas ketika hijau dan posisi sudah sesuai. Esc membatalkan. Jika titik lepas tidak sama dengan preview terakhir yang sudah digambar, drop dibatalkan.
+5. Ulangi kalibrasi setelah zoom, scroll horizontal atau vertikal, perubahan tinggi track, susunan panel, DPI, monitor atau sequence. Pendeteksian perubahan ruler hanya pemeriksaan tambahan. Jika posisi tidak cocok, tekan Esc. Jangan mengubah tampilan saat menyeret.
 
-- Premiere menerima gambar penanda melalui CEP sebelum panel mengetahui lokasi drop. Karena itu, panel membuat salinan sequence sementara di project yang sama. Gambar hanya untuk membaca lokasi. Bayangan still selama drag dapat berbeda panjang dari grafik. Jangan mengedit tab NV Drop karena salinan ini akan dihapus.
-- Panel mengunci sementara track video di sequence lain termasuk sequence asal. Setelah penanda dilepas, panel menguji impor MOGRT pada salinan. Panel membandingkan tick awal dan akhir grafik dengan klip dan transisi di track tujuan pada sequence asal. Dua batas yang tepat bersentuhan boleh. Klip di track video berbeda boleh berada pada waktu yang sama.
-- MOGRT tanpa audio boleh melewati audio yang sedang dipakai. Untuk MOGRT bersuara panel memilih celah audio yang tersedia dan memeriksa perubahan pada salinan. Jika ada benturan, perubahan audio yang tidak dapat diverifikasi, penambahan track, atau perubahan struktur timeline, panel membatalkan pemasangan. Template multitrack atau template dengan audio lebih panjang dari grafik dapat ditolak.
-- Impor uji dan impor akhir adalah dua operasi Premiere terpisah. Panel mengandalkan hasil keduanya konsisten. Jangan mengganti file, mengubah gembok, pindah tab atau menjalankan ekstensi penyunting lain saat proses berlangsung. Bila hasil akhir berbeda, periksa Timeline sebelum mencoba lagi. API kunci track bergantung pada versi Premiere. Tidak ada jaminan transaksi atomik.
-- Salinan dapat memperlambat project besar. Riwayat Undo, status project dan item media di Project seperti NV_Cursor.png atau aset uji dapat berubah walau drop batal. Panel tidak membersihkan bin atau file sumber. Fungsi ini belum diuji pada instalasi Premiere asli.
+## Lingkup dan batas
 
-## Pemulihan dan pengujian
-
-Jika terputus, tunggu drag selesai lalu tekan Pulihkan kunci jika tersedia. Periksa status gembok di semua sequence. Jika Premiere ditutup paksa, sesi hilang. Cek salinan NV Drop yang tertinggal dan hapus manual hanya setelah memastikan identitasnya. Jangan menghapus sequence asli. Periksa tiap langkah Undo Premiere karena penguncian dan salinan bisa menjadi langkah terpisah.
-
-Uji di salinan project. Gunakan V2 dengan dua klip dan semua track audio terisi. Coba grafik tanpa suara yang pas di celah, geser satu frame ke kanan, coba pada transisi, lalu ulangi dengan grafik bersuara. Pastikan posisi awal, akhir, durasi dan jumlah klip lama serta status gembok tetap sama. Ulangi dengan Esc dan uji gagalnya impor.
+- Khusus Windows 10/11 dengan Windows PowerShell 5.1, .NET Framework dan izin menjalankan Add-Type. Sumber helper ada di client/TimelineOverlay.cs. Helper berjalan lokal selama sesi, membandingkan potongan ruler dalam memori tanpa menyimpan file atau mengirim data melalui jaringan. Jika kebijakan komputer memblokir helper, drag tidak aktif.
+- Overlay menghitung waktu dari dua titik ruler. Akurasinya bergantung pada zoom dan kalibrasi. Tidak ada snapping bawaan Premiere. Pada zoom jauh satu piksel dapat mewakili beberapa frame.
+- Panel membaca durasi dan status audio dari sourceInfoLocalized di definition.json. Drag ditolak jika informasi itu tidak lengkap atau bertentangan. Durasi dibulatkan ke atas ke frame sequence. Klip dan transisi video pada track tujuan diperiksa sepanjang rentang ini. MOGRT tanpa audio tidak memerlukan ruang audio. Untuk MOGRT dengan audio standar, panel mencari celah pada satu track audio. Hindari template dengan beberapa keluaran audio atau durasi dinamis.
+- Warna memakai data saat drag dimulai. Sebelum importMGT, panel mengecek kembali sequence, aset, status track dan rentang klip. Perubahan yang terdeteksi membatalkan pemasangan. Premiere tetap menentukan hasil impor. Jika durasi aktual berbeda dari metadata, peringatan muncul setelah impor. Periksa hasil lalu gunakan Undo Premiere jika perlu. Tidak ada jaminan rollback otomatis.
+- Uji dengan dua klip yang menyisakan celah. Periksa batas kiri dan kanan, transisi, track terkunci, audio penuh, Esc dan perubahan zoom. Cocokkan posisi awal serta akhir hasil impor dengan preview dan pastikan klip lama utuh. Pengujian lokal memakai simulasi host. Operasi nyata pada Windows dan Premiere belum diverifikasi.

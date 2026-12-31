@@ -1,11 +1,7 @@
 let cursorJob = null;
 let applying = false;
 async function applyPreset(preset) {
-  if (cursorJob && cursorJob.done && cursorJob.phase!=="drag") {
-    const previous=cursorJob;
-    cancelPress(previous);
-    await previous.done;
-  }
+  if (cursorJob) return;
   if (applying) return;
   applying = true;
   try {
@@ -30,7 +26,6 @@ async function applyPreset(preset) {
   }
 }
 
-// Only the protected cursor path may publish a native MOGRT locator.
 
 const nativeToggle = document.getElementById("nativeVideo");
 let dragSession = null;
@@ -41,7 +36,7 @@ nativeToggle.addEventListener("change", () => {
 });
 function resetDrag() { dragSession = null; }
 
-// Only video files use this path. A MOGRT requires verified locks and the CEP locator.
+// Only video files use this path. The overlay handles MOGRT without file drag.
 function startDrag(e, preset) {
   if (!/^(mp4|mov)$/.test(preset.type) || !nativeToggle.checked || applying ||
       !fs.existsSync(preset.assetPath) || !e.dataTransfer) return e.preventDefault();
@@ -53,31 +48,20 @@ function startDrag(e, preset) {
   } catch (err) { resetDrag(); e.preventDefault(); setStatus(err.message); }
 }
 function attachDrag(card,preset) {
-  card.draggable = preset.type === "mogrt" || nativeToggle.checked;
-  if (preset.type==="mogrt") {
+  if(preset.type==="mogrt"){
+    card.draggable=false;
+    card.addEventListener("dragstart",e=>e.preventDefault());
     card.addEventListener("mousedown",e=>pressCard(e,card,preset));
-    card.addEventListener("mouseenter",()=>{
-      if (!cursorJob && !activeJob) try { cursorImage(); } catch (_) {}
-    },{once:true});
+    return;
   }
+  card.draggable=nativeToggle.checked;
   card.addEventListener("dragstart",e=>{
-    if (e.target.closest && e.target.closest("button")) return e.preventDefault();
-    if (preset.type==="mogrt") {
-      return cursorStart(e,preset,card);
-    }
+    if(e.target.closest("button")) return e.preventDefault();
     startDrag(e,preset);
   });
   card.addEventListener("dragend",()=>{
-    if (cursorJob && cursorJob.card===card && cursorJob.phase==="drag") settleCursor(cursorJob,true);
-    if (dragSession && dragSession.type !== "mogrt") setStatus("Periksa hasil seret video di Premiere.");
+    if(dragSession) setStatus("Periksa hasil seret video di Premiere.");
     resetDrag();
   });
 }
-// Dropping back inside Browse always cancels; it must never call Add.
-function cancelPanelDrop(e) {
-  e.preventDefault();
-  resetDrag();
-  if (cursorJob && cursorJob.phase==="drag") return settleCursor(cursorJob,false);
-}
 document.addEventListener("dragend",resetDrag);
-document.addEventListener("drop",cancelPanelDrop);

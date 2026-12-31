@@ -38,6 +38,11 @@ function mogrtInfo(file) {
       const source = Object.values(parsed.sourceInfoLocalized || {})[0];
       const d = source && source.duration;
       if (d && d.scale) info.duration = d.value / d.scale;
+      const sources=Object.values(parsed.sourceInfoLocalized || {});
+      if(d && Number.isSafeInteger(d.scale) && d.scale>0 && Number.isSafeInteger(d.value) && d.value>0 &&
+          typeof source.hasaudio==="boolean" && sources.every(x=>x.duration && x.duration.scale===d.scale &&
+          x.duration.value===d.value && x.hasaudio===source.hasaudio))
+        info.drop={duration:info.duration,audio:source.hasaudio};
     } catch (_) {}
   }
   const png = readZipEntry(file, "thumb.png");

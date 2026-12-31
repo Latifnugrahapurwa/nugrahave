@@ -328,14 +328,6 @@ test("MOGRT never uses unguarded video drag or an internal drop zone",t=>{
   assert.doesNotMatch(read("client/index.html"),/timelineDrop|Seret MOGRT ke sini/);
   assert.doesNotMatch(read("client/dragdrop.js"),/dropGraphic|application\/x-nugrahave-id/);
 });
-test("dropping back in the panel cancels the gesture without Add",async t=>{
-  const run=cardFixture(t);
-  await run("handlers.mousedown(press)");
-  await run("handlers.dragstart(dragEvent);cancelPanelDrop(dragEvent)");
-  run("handlers.dragend()");
-  assert.equal(run("calls.join()"),"arm,cancel");
-  assert.equal(run("scripts.length"),0);
-});
 test("folder removal cleans paused queue, failures and usage",t=>{
   const {run}=panel(t);
   run('const p={id:"gone"},q={id:"keep"};queue.paused=true;queue.pending=[p,q];queue.failed=[{p}];changeUsage(p,true);forgetPresets([p])');
@@ -360,94 +352,44 @@ test("filtered tree and grid agree, narrow panel and grid remain bounded",t=>{
   }
 });
 
-test("card cannot send a file until host confirms, and never sends the template",async t=>{
+function mapped(t){
   const run=dragFixture(t);
-  run(`const commands=[];
-    cursorImage=()=>graphic.assetPath.replace("sample.mogrt","NV_Cursor.png");fs.writeFileSync(cursorImage(),"png");
-    evalHost=async s=>{commands.push(s);return {ok:true,lanes:"V3",name:"Main",placed:s.includes("finish"),seconds:8,video:3}};
-    cursorStart(dragEvent,graphic)`);
-  assert.equal(run("Object.keys(payloads).length"),0);
-  await run("armCursor(graphic)");
-  assert.equal(run("cursorJob.phase"),"ready");
-  run("cursorStart(dragEvent,graphic)");
-  assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),run("cursorImage()"));
-  assert.equal(run("cursorJob.phase"),"drag");
-  await run("settleCursor(cursorJob,true)");
-  assert.ok(run("!applying && !cursorJob && cursorUI.box.hidden"));
-  assert.equal(run("usageOf(graphic).count"),1);
-});
-test("failed lock check, expired arm and modifier drag never release a file",async t=>{
-  const run=dragFixture(t);
-  run('cursorImage=()=>graphic.assetPath.replace("sample.mogrt","NV_Cursor.png");fs.writeFileSync(cursorImage(),"png");evalHost=async()=>({ok:false,error:"Lock failed"})');
-  await run("armCursor(graphic)");
-  run("cursorStart(dragEvent,graphic)");
-  assert.ok(run("!applying && !cursorJob"));
-  run('evalHost=async()=>({ok:true,lanes:"V3",name:"Main"})');
-  await run("armCursor(graphic)");
-  await run('cursorJob.until=0;cursorStart(dragEvent,graphic);Promise.resolve()');
-  await run("armCursor(graphic)");
-  await run('dragEvent.shiftKey=true;cursorStart(dragEvent,graphic);Promise.resolve()');
-  assert.equal(run("Object.keys(payloads).length"),0);
-  assert.ok(run("!cursorJob && !applying"));
-});
-
-function cardFixture(t){
-  const run=dragFixture(t);
-  run(`const calls=[], handlers={}, card={isConnected:true, closest:()=>null,
-    classList:{add(){},remove(){}},addEventListener:(name,fn)=>{handlers[name]=fn}};
-    dragEvent.target=card;
-    const press={button:0,detail:1,target:card};
-    window.confirm=()=>{throw Error("unexpected dialog")};
-    cursorImage=()=>path.join(dataDir,"NV_Cursor.png");
-    fs.writeFileSync(cursorImage(),"png");
-    cursorCall=async req=>{calls.push(req.action);return {ok:true,lanes:"V2",placed:req.action==="finish",seconds:1,video:2}};
-    attachDrag(card,graphic)`);
+  run(`const map={points:[{x:200,frame:0},{x:800,frame:300}],edges:[900,875,820],unit:8467200000,key:"seq",count:2};
+    const info={ok:true,frames:30,unit:map.unit,count:2,video:[{spans:[[0,100],[130,200]]},{spans:[]}],sound:false};
+    const calls=[],writes=[],card={isConnected:true,classList:{add(){},remove(){}},addEventListener(){}};
+    markMap(map);overlay={proc:{stdin:{write:s=>writes.push(s)}}};
+    mogrtInfo=()=>({drop:{duration:1,audio:false}});
+    cursorCall=async req=>{calls.push(req);return req.action==="arm"?info:{placed:true,video:1,frame:req.frame}};
+    const press={button:0,detail:1,target:{closest:()=>null}}`);
   return run;
 }
-test("direct gesture: one press, one native drag, one finish, no confirmation",async t=>{
-  const run=cardFixture(t);
-  await run("handlers.mousedown(press)");
-  run("handlers.dragstart(dragEvent)");
-  assert.equal(run("cursorJob.phase"),"drag");
-  assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),run("cursorImage()"));
-  await run("const finished=cursorJob.done;handlers.dragend();finished");
-  assert.equal(run("calls.join()"),"arm,finish");
-  assert.equal(run("usageOf(graphic).count"),1);
+test("overlay spans and tracks follow their actual calibrated heights",t=>{
+  const run=mapped(t);
+  assert.equal(run("estimate(map,info,400,880).frame"),100);
+  assert.match(run("estimate(map,info,400,880).paint"),/^400 875 60 25 1/);
+  assert.match(run("estimate(map,info,402,880).paint"),/BENTURAN VIDEO/);
+  assert.equal(run("estimate(map,info,402,850).v"),1);
+  assert.equal(run("estimate(map,info,401,875)"),null);
+  assert.equal(run("estimate(map,info,900,880)"),null);
+  assert.match(run("info.sound=true;info.audio=[{spans:[[0,300]]}];estimate(map,info,400,880).paint"),/AUDIO/);
 });
-test("fast drag before host reply never exports the locator and unlocks after the reply",async t=>{
-  const run=cardFixture(t);
-  run(`let reply; const original=cursorCall;cursorCall=req=>req.action==="arm"?new Promise(resolve=>{reply=resolve}):original(req);
-    const pending=handlers.mousedown(press);handlers.dragstart(dragEvent)`);
-  assert.ok(run("dragEvent.cancelled && Object.keys(payloads).length===0"));
-  await run('reply({ok:true,lanes:"V2"});pending');
-  assert.ok(run('!cursorJob && !applying && calls.join()==="cancel"'));
+for(const variant of ["valid","red","cancel","outside","moved","no paint"])test("overlay release "+variant,async t=>{
+  const run=mapped(t);
+  await run("pressCard(press,card,graphic)");
+  const x=variant==="red"?402:400;
+  await run("handlePointer(cursorJob,'move',["+x+",880])");
+  if(variant!=="no paint")await run("handlePointer(cursorJob,'painted',[1])");
+  if(variant==="cancel")await run("handlePointer(cursorJob,'cancel',[])");
+  else await run("handlePointer(cursorJob,'up',["+(variant==="outside"?40:variant==="moved"?404:x)+",880])");
+  assert.equal(run("calls.map(x=>x.action).join()"),variant==="valid"?"arm,drop":"arm");
+  assert.ok(run("!cursorJob && !Object.keys(payloads).length"));
 });
-test("simple click and stale card release locks, controls and second click never arm",async t=>{
-  const run=cardFixture(t);
-  run('handlers.mousedown({...press,target:{closest:()=>true}});handlers.mousedown({...press,detail:2});handlers.mousedown({...press,button:2})');
-  assert.equal(run("calls.length"),0);
-  await run("handlers.mousedown(press)");await run("cancelPress()");
-  await run("handlers.mousedown(press)");
-  await run("card.isConnected=false;const done=cursorJob.done;handlers.dragstart(dragEvent);done");
-  assert.equal(run("calls.join()"),"arm,cancel,arm,cancel");
-  assert.equal(run("Object.keys(payloads).length"),0);
-});
-test("double click waits for release before Add and imports once", async t=>{
-  const run=cardFixture(t);
-  await run("handlers.mousedown(press)");
-  await run(`studio.confirm=false;cancelPress();applyPreset(graphic)`);
-  assert.equal(run("calls.join()"),"arm,cancel");
-  assert.equal(run("scripts.length"),2);
-  assert.equal(run("usageOf(graphic).count"),1);
-});
-test("quick release while waiting for hold does not clone or import",async t=>{
-  const run=cardFixture(t);
-  await run("let fire;setTimeout=fn=>{fire=fn};const pending=handlers.mousedown({...press,isTrusted:true});cancelPress();fire();pending");
-  assert.ok(run("!cursorJob && !applying && calls.length===0"));
-});
-test("host collision ends gesture without changing preset usage",async t=>{
-  const run=cardFixture(t);
-  await run("handlers.mousedown(press)");
-  await run('handlers.dragstart(dragEvent);cursorCall=async()=>({ok:false,error:"Benturan audio"});const end=cursorJob.done;handlers.dragend();end');
-  assert.ok(run("!cursorJob && !applying && !usageOf(graphic).count"));
+test("missing and inconsistent metadata do not enable drag",t=>{
+  const run=dragFixture(t);
+  run(`let src={duration:{scale:30,value:121},hasaudio:false};
+       let defs={en_US:src};readZipEntry=(file,key)=>key==="definition.json"?
+       Buffer.from(JSON.stringify({sourceInfoLocalized:defs})):null`);
+  assert.equal(run("mogrtInfo(graphic.assetPath).drop.audio"),false);
+  assert.equal(run("infoCache.clear();defs.id={...src,hasaudio:true};mogrtInfo(graphic.assetPath).drop"),undefined);
+  assert.equal(run("infoCache.clear();defs={en:{duration:src.duration}};mogrtInfo(graphic.assetPath).drop"),undefined);
 });

@@ -81,7 +81,7 @@ function drawGrid(force = false) {
       card.draggable = false;
     }
     if (preset.type === "mogrt") {
-      card.title = preset.name+" · Tahan hingga biru, lalu seret ke Timeline · Klik kanan untuk render AE";
+      card.title = preset.name+" · Seret ke Timeline setelah kalibrasi · Klik kanan untuk render AE";
       card.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         renderInBackground([preset]);
