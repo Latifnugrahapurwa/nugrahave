@@ -1,32 +1,42 @@
-// Direct mode is armed explicitly: CEP cannot await evalScript in dragstart.
+// CEP dragstart must set the file synchronously. Start host validation on
+// primary press and never export native media while the reply is pending.
 const cursorUI = {
-  box: document.getElementById("cursorBox"), grip: document.getElementById("cursorGrip"),
+  box: document.getElementById("cursorBox"),
   note: document.getElementById("cursorNote"), stop: document.getElementById("cursorStop")
 };
 let cursorJob = null;
 function cursorCall(body) {
   return evalHost(`nugrahaveCursor('${escapeJsString(JSON.stringify(body))}')`);
 }
-function cursorView(note,ready=false) {
-  cursorUI.box.hidden=false;
-  cursorUI.note.textContent=note;
-  cursorUI.grip.hidden=!ready;
-  cursorUI.grip.draggable=ready;
-  cursorUI.stop.disabled=!["ready","recover","drag"].includes(cursorJob.phase);
-  cursorUI.stop.textContent=cursorJob.phase==="recover" ? "Pulihkan kunci" : "Batal";
+function cursorView(note) {
+  if (cursorJob.phase==="recover") {
+    cursorUI.box.hidden=false;
+    cursorUI.note.textContent=note;
+    cursorUI.stop.textContent="Pulihkan kunci";
+    cursorUI.stop.disabled=false;
+  } else {
+    cursorUI.box.hidden=true;
+    dropZone.textContent=note;
+  }
+}
+function releaseCard(job) {
+  clearTimeout(job.timer);
+  if (job.card) job.card.classList.remove("checking","guarded");
+  if (job.resolve) job.resolve();
 }
 function cursorEnd(job,message) {
   if (job!==cursorJob) return;
-  clearTimeout(job.timer);
-  cursorUI.grip.draggable=false;
+  releaseCard(job);
   cursorUI.box.hidden=true;
   cursorJob=null;
   applying=false;
-  setStatus(message);
+  if (!dragSession) resetDrag();
+  if (message && (!job.quiet || job.phase==="recover")) setStatus(message);
+  if (job.redraw) drawGrid(true);
 }
 function cursorRecovery(job,message) {
   if (cursorJob!==job) return;
-  clearTimeout(job.timer);
+  releaseCard(job);
   job.phase="recover";
   cursorView(message);
   setStatus(message);
@@ -46,33 +56,55 @@ function cursorImage() {
   }
   return dest;
 }
-async function armCursor(preset) {
-  if (cursorJob || applying || dragSession || activeJob) return setStatus("Tunggu operasi lain selesai.");
+
+function modifier(e) { return e.ctrlKey || e.shiftKey || e.metaKey || e.altKey; }
+function pressCard(e,card,preset) {
+  if (e.button!==0 || e.detail>1 || modifier(e) || e.target.closest("button")) return;
+  return armCursor(preset,card);
+}
+async function armCursor(preset,card) {
+  if (cursorJob || applying || dragSession || activeJob) return;
   if (!fs.existsSync(preset.assetPath)) return setStatus("MOGRT tidak ditemukan.");
-  if (!window.confirm("Drag Timeline · eksperimen\n\nGunakan salinan project. Mode ini mengunci sementara track video berisi di SEMUA sequence project dan audio berisi di sequence aktif. Kunci lama dipertahankan.\n\nSeret hanya ke track kosong yang ditampilkan, tanpa tombol modifier. Jangan ubah kunci, pindah sequence, atau tutup panel selama drag. NV_Cursor.png dapat tersisa di Project. Lanjutkan?")) return;
-  const job=cursorJob={phase:"arming",preset,id:require("crypto").randomBytes(12).toString("hex")};
+  const job=cursorJob={phase:"arming",preset,card,until:Date.now()+5000,id:require("crypto").randomBytes(12).toString("hex")};
+  job.done=new Promise(resolve=>{job.resolve=resolve;});
   applying=true;
-  cursorView("Memeriksa track dan kunci…");
+  if (card) card.classList.add("checking");
+  cursorView("Memeriksa track…");
   try {
     job.file=cursorImage();
     const res=await cursorCall({action:"arm",id:job.id,file:job.file,asset:preset.assetPath});
     if (!res || res.recovery || res.raw!==undefined) return cursorRecovery(job,"Periksa kunci. "+(res && res.recovery || "Respons host tidak valid."));
     if (!res.ok) return cursorEnd(job,res.error);
-    job.phase="ready";job.until=Date.now()+15000;
-    cursorUI.grip.textContent="⠿  Seret "+preset.name+" → Timeline";
-    cursorView(res.name+" · "+res.lanes+" · mulai dalam 15 detik. Jangan ubah kunci.",true);
-    job.timer=setTimeout(()=>{if(cursorJob===job && job.phase==="ready") settleCursor(job,false);},15000);
+    if (!res.lanes) return settleInvalidArm(job);
+    job.phase="ready";
+    if (job.cancelled || Date.now()>=job.until || (card && card.isConnected===false)) return settleCursor(job,false);
+    job.lanes=res.lanes;
+    if (card) {card.classList.remove("checking");card.classList.add("guarded");}
+    cursorView("Siap · "+res.lanes);
+    job.timer=setTimeout(()=>cancelPress(job),job.until-Date.now());
   } catch(e) {
     if (!job.file) cursorEnd(job,e.message);
     else cursorRecovery(job,e.message);
   }
 }
-function cursorStart(e) {
+function settleInvalidArm(job) {
+  job.phase="ready";
+  return settleCursor(job,false);
+}
+function cancelPress(job=cursorJob) {
+  if (!job || job!==cursorJob || !["arming","ready"].includes(job.phase)) return;
+  job.quiet=true;
+  job.cancelled=true;
+  if (job.phase==="ready") return settleCursor(job,false);
+}
+function cursorStart(e,preset,card) {
   const job=cursorJob;
-  if (!job || job.phase!=="ready" || Date.now()>=job.until ||
-      e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || !e.dataTransfer) {
+  if (!job || job.cancelled || job.phase!=="ready" || Date.now()>=job.until ||
+      job.preset!==preset || job.card!==card || (card && card.isConnected===false) ||
+      !allPresets.includes(preset) || modifier(e) || !e.dataTransfer || !fs.existsSync(job.file)) {
     e.preventDefault();
-    if (job && job.phase==="ready") settleCursor(job,false);
+    if (job && job.phase==="arming") setStatus("Pemeriksaan belum selesai. Tahan kartu hingga biru sebelum menggeser.");
+    cancelPress(job);
     return;
   }
   try {
@@ -80,10 +112,14 @@ function cursorStart(e) {
     e.dataTransfer.setData("com.adobe.cep.dnd.file.0",job.file);
     job.phase="drag";
     clearTimeout(job.timer);
-    cursorUI.note.textContent="Lepas di track tujuan kosong. Esc untuk batal.";
-  } catch(e) {
+    dragSession=preset;
+    dropZone.classList.add("ready");
+    dropZone.textContent="Lepas di sini untuk Playhead";
+    setStatus("Lepas di "+job.lanes+". Esc untuk batal.");
+  } catch(err) {
     e.preventDefault();
-    settleCursor(job,false);
+    cancelPress(job);
+    setStatus(err.message);
   }
 }
 async function settleCursor(job,finish) {
@@ -114,12 +150,10 @@ async function recoverCursor() {
     cursorRecovery(cursorJob,"Sesi lama terdeteksi. Pulihkan kunci setelah drag berhenti.");
   } catch (_) {}
 }
-cursorUI.grip.addEventListener("dragstart",cursorStart);
-cursorUI.grip.addEventListener("dragend",()=>{
-  if (cursorJob && cursorJob.phase==="drag") settleCursor(cursorJob,true);
-});
+
 cursorUI.stop.addEventListener("click",()=>settleCursor(cursorJob,false));
-document.addEventListener("keydown",e=>{
-  if(e.key==="Escape" && cursorJob && cursorJob.phase==="ready") settleCursor(cursorJob,false);
-});
+document.addEventListener("mouseup",()=>cancelPress(),true);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelPress();});
+if (window.addEventListener) window.addEventListener("blur",()=>cancelPress());
+document.addEventListener("keydown",e=>{if(e.key==="Escape")cancelPress();});
 setTimeout(recoverCursor,0);

@@ -422,6 +422,11 @@
       }
     }
     checkLanes(session);
+    for (var n = 0; n < session.tracks.length; n++) {
+      var refCheck = session.tracks[n];
+      if (!refCheck.protect && !emptyLane(refCheck.track))
+        throw Error("Isi timeline berubah selama pemeriksaan.");
+    }
     return {ok:true, lanes:candidates.join(", "), changed:session.changed.length, name:String(seq.name)};
   }
 

@@ -1,11 +1,11 @@
-# Nugrahave 14.1.0
+# Nugrahave 14.1.1
 
 Panel CEP untuk Premiere Pro. Manifest menargetkan Premiere 22+ dengan CSXS 11+. Verifikasi versi Premiere yang dipakai sebelum menggunakan panel pada project produksi.
 
 ## Memasang pembaruan
 
 1. Tutup Premiere. Cadangkan project dan folder data Nugrahave di AppData.
-2. Ekstrak isi ZIP di root salinan repository berbasis commit `76659b0` (13.5.0) atau patch 14.0.0 / 14.0.1. Gabungkan folder, timpa file yang sama. Pertahankan file lama lain, termasuk CSInterface.js dan presets/built-in.
+2. Ekstrak isi ZIP di root salinan repository berbasis commit `1328911` (14.0.1) atau patch 14.1.0. Gabungkan folder, timpa file yang sama. Pertahankan file lama lain, termasuk CSInterface.js dan presets/built-in.
 3. Untuk GitHub, commit isi hasil ekstraksi termasuk .github/workflows dan .gitignore. ZIP ini hanya berisi perubahan. Di Windows, bila sudah memakai junction ke folder tersebut, buka lagi Premiere. Untuk instalasi pengembangan pertama, jalankan Install-Nugrahave.bat. Di macOS gunakan `sh install-mac.command` (belum diuji).
 4. Buka Window → Extensions → Nugrahave. Uji pada salinan project dahulu.
 
@@ -13,7 +13,7 @@ Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Window
 
 ## Seret dari Browse
 
-- **MOGRT langsung ke Timeline (eksperimental)** · Buka hanya satu project dan gunakan salinan. Sediakan satu track video dan satu audio yang benar-benar kosong, tidak di-mute dan tidak terkunci. Pada kartu MOGRT klik **Seret**, konfirmasi, lalu tarik pegangan biru ke salah satu track V yang ditampilkan. Baca [petunjuk dan pemulihan](DRAG-14.1.md) sebelum menggunakan.
+- **MOGRT langsung ke Timeline (eksperimental)** · Buka hanya satu project dan gunakan salinan. Sediakan satu track video dan satu audio yang benar-benar kosong, tidak di-mute dan tidak terkunci. Tekan kartu MOGRT, tunggu bingkai biru sambil menahan tombol mouse, lalu seret langsung ke salah satu track V yang ditampilkan. Tidak ada dialog untuk drag langsung. Selama pemeriksaan dan drag, track video berisi di seluruh sequence project serta audio berisi di sequence aktif dikunci sementara. Baca [petunjuk dan pemulihan](DRAG-14.1.md) sebelum menggunakan.
 - **Zona Playhead** · Atur playhead Premiere. Seret kartu ke zona Playhead di panel dan periksa waktu serta track sebelum menyetujui. Konfirmasi selalu berlaku untuk drag. Melepas di luar zona ini tidak memasang grafik. Untuk pemasangan cepat gunakan + Add.
 - **MP4/MOV** · Mode eksperimental dinonaktifkan setiap panel dimuat. Centang Seret video dan terima peringatan untuk menyeret kartu ke area kosong di Timeline. Premiere menangani drop langsung. Klip audio dan video bisa tertimpa. Mode ini tidak menjalankan pemeriksaan ruang + Add, tidak tercatat di Undo panel dan tidak memperbarui statistik karena hasil aktual tidak dikonfirmasi host. Jika kursor ditolak, gunakan + Bin dan seret dari Project.
 - Uji dahulu pada sequence duplikat. AUDIT-14.0.1.md adalah catatan versi sebelumnya.

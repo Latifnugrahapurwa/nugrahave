@@ -1,5 +1,10 @@
 let applying = false;
 async function applyPreset(preset, forceConfirm = false) {
+  if (cursorJob && cursorJob.done && cursorJob.phase!=="drag") {
+    const previous=cursorJob;
+    cancelPress(previous);
+    await previous.done;
+  }
   if (applying) return;
   applying = true;
   try {
@@ -24,7 +29,7 @@ async function applyPreset(preset, forceConfirm = false) {
   }
 }
 
-// CEP hands native files to Premiere. No file payload is sent for MOGRT.
+// Only the protected cursor path may publish a native MOGRT locator.
 const dropZone = document.getElementById("timelineDrop");
 const nativeToggle = document.getElementById("nativeVideo");
 let dragSession = null;
@@ -61,11 +66,23 @@ function startDrag(e, preset) {
 }
 function attachDrag(card,preset) {
   card.draggable = preset.type === "mogrt" || nativeToggle.checked;
+  if (preset.type==="mogrt") {
+    card.addEventListener("mousedown",e=>pressCard(e,card,preset));
+    card.addEventListener("mouseenter",()=>{
+      if (!cursorJob && !activeJob) try { cursorImage(); } catch (_) {}
+    },{once:true});
+  }
   card.addEventListener("dragstart",e=>{
     if (e.target.closest && e.target.closest("button")) return e.preventDefault();
+    if (preset.type==="mogrt") {
+      // Keep internal Playhead drops available when no native lane is available.
+      if (!cursorJob && !applying && !activeJob && !modifier(e)) return startDrag(e,preset);
+      return cursorStart(e,preset,card);
+    }
     startDrag(e,preset);
   });
   card.addEventListener("dragend",()=>{
+    if (cursorJob && cursorJob.card===card && cursorJob.phase==="drag") settleCursor(cursorJob,true);
     if (dragSession && dragSession.type !== "mogrt") setStatus("Periksa hasil seret video di Premiere.");
     resetDrag();
   });
@@ -75,14 +92,24 @@ dropZone.addEventListener("dragover",e=>{
   e.preventDefault();
   e.dataTransfer.dropEffect="copy";
 });
-function dropGraphic(e) {
+async function dropGraphic(e) {
   e.preventDefault();
   const preset=dragSession;
   resetDrag();
+  const job=cursorJob;
+  if (job && job.phase==="drag" && job.preset===preset) {
+    await settleCursor(job,false);
+    if (!cursorJob && allPresets.includes(preset)) return applyPreset(preset,true);
+    return;
+  }
   if (!preset || preset.type!=="mogrt" || !allPresets.includes(preset) ||
       !e.dataTransfer || e.dataTransfer.getData("application/x-nugrahave-id")!==String(preset.id)) return;
   return applyPreset(preset,true);
 }
 dropZone.addEventListener("drop",dropGraphic);
 document.addEventListener("dragend",resetDrag);
-document.addEventListener("drop",e=>{ e.preventDefault(); resetDrag(); });
+document.addEventListener("drop",e=>{
+  e.preventDefault();
+  if (cursorJob && cursorJob.phase==="drag") settleCursor(cursorJob,false);
+  resetDrag();
+});

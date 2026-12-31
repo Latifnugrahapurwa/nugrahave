@@ -363,17 +363,17 @@ test("filtered tree and grid agree, narrow panel and grid remain bounded",t=>{
   }
 });
 
-test("cursor grip cannot send a file until host confirms, and never sends the template",async t=>{
+test("card cannot send a file until host confirms, and never sends the template",async t=>{
   const run=dragFixture(t);
   run(`const commands=[];
-    cursorImage=()=>"/cache/NV_Cursor.png";
+    cursorImage=()=>graphic.assetPath.replace("sample.mogrt","NV_Cursor.png");fs.writeFileSync(cursorImage(),"png");
     evalHost=async s=>{commands.push(s);return {ok:true,lanes:"V3",name:"Main",placed:s.includes("finish"),seconds:8,video:3}};
-    cursorStart(dragEvent)`);
+    cursorStart(dragEvent,graphic)`);
   assert.equal(run("Object.keys(payloads).length"),0);
   await run("armCursor(graphic)");
   assert.equal(run("cursorJob.phase"),"ready");
-  run("cursorStart(dragEvent)");
-  assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),"/cache/NV_Cursor.png");
+  run("cursorStart(dragEvent,graphic)");
+  assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),run("cursorImage()"));
   assert.equal(run("cursorJob.phase"),"drag");
   await run("settleCursor(cursorJob,true)");
   assert.ok(run("!applying && !cursorJob && cursorUI.box.hidden"));
@@ -381,15 +381,65 @@ test("cursor grip cannot send a file until host confirms, and never sends the te
 });
 test("failed lock check, expired arm and modifier drag never release a file",async t=>{
   const run=dragFixture(t);
-  run('cursorImage=()=>"/cache/NV_Cursor.png";evalHost=async()=>({ok:false,error:"Lock failed"})');
+  run('cursorImage=()=>graphic.assetPath.replace("sample.mogrt","NV_Cursor.png");fs.writeFileSync(cursorImage(),"png");evalHost=async()=>({ok:false,error:"Lock failed"})');
   await run("armCursor(graphic)");
-  run("cursorStart(dragEvent)");
+  run("cursorStart(dragEvent,graphic)");
   assert.ok(run("!applying && !cursorJob"));
   run('evalHost=async()=>({ok:true,lanes:"V3",name:"Main"})');
   await run("armCursor(graphic)");
-  await run('cursorJob.until=0;cursorStart(dragEvent);Promise.resolve()');
+  await run('cursorJob.until=0;cursorStart(dragEvent,graphic);Promise.resolve()');
   await run("armCursor(graphic)");
-  await run('dragEvent.shiftKey=true;cursorStart(dragEvent);Promise.resolve()');
+  await run('dragEvent.shiftKey=true;cursorStart(dragEvent,graphic);Promise.resolve()');
   assert.equal(run("Object.keys(payloads).length"),0);
   assert.ok(run("!cursorJob && !applying"));
+});
+
+function cardFixture(t){
+  const run=dragFixture(t);
+  run(`const calls=[], handlers={}, card={isConnected:true, closest:()=>null,
+    classList:{add(){},remove(){}},addEventListener:(name,fn)=>{handlers[name]=fn}};
+    dragEvent.target=card;
+    const press={button:0,detail:1,target:card};
+    window.confirm=()=>{throw Error("unexpected dialog")};
+    cursorImage=()=>path.join(dataDir,"NV_Cursor.png");
+    fs.writeFileSync(cursorImage(),"png");
+    cursorCall=async req=>{calls.push(req.action);return {ok:true,lanes:"V2",placed:req.action==="finish",seconds:1,video:2}};
+    attachDrag(card,graphic)`);
+  return run;
+}
+test("direct gesture: one press, one native drag, one finish, no confirmation",async t=>{
+  const run=cardFixture(t);
+  await run("handlers.mousedown(press)");
+  run("handlers.dragstart(dragEvent)");
+  assert.equal(run("cursorJob.phase"),"drag");
+  assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),run("cursorImage()"));
+  await run("const finished=cursorJob.done;handlers.dragend();finished");
+  assert.equal(run("calls.join()"),"arm,finish");
+  assert.equal(run("usageOf(graphic).count"),1);
+});
+test("fast drag before host reply never exports the locator and unlocks after the reply",async t=>{
+  const run=cardFixture(t);
+  run(`let reply; const original=cursorCall;cursorCall=req=>req.action==="arm"?new Promise(resolve=>{reply=resolve}):original(req);
+    const pending=handlers.mousedown(press);handlers.dragstart(dragEvent)`);
+  assert.ok(run("dragEvent.cancelled && Object.keys(payloads).length===0"));
+  await run('reply({ok:true,lanes:"V2"});pending');
+  assert.ok(run('!cursorJob && !applying && calls.join()==="cancel"'));
+});
+test("simple click and stale card release locks, controls and second click never arm",async t=>{
+  const run=cardFixture(t);
+  run('handlers.mousedown({...press,target:{closest:()=>true}});handlers.mousedown({...press,detail:2});handlers.mousedown({...press,button:2})');
+  assert.equal(run("calls.length"),0);
+  await run("handlers.mousedown(press)");await run("cancelPress()");
+  await run("handlers.mousedown(press)");
+  await run("card.isConnected=false;const done=cursorJob.done;handlers.dragstart(dragEvent);done");
+  assert.equal(run("calls.join()"),"arm,cancel,arm,cancel");
+  assert.equal(run("Object.keys(payloads).length"),0);
+});
+test("double click waits for release before Add and imports once", async t=>{
+  const run=cardFixture(t);
+  await run("handlers.mousedown(press)");
+  await run(`studio.confirm=false;cancelPress();applyPreset(graphic)`);
+  assert.equal(run("calls.join()"),"arm,cancel");
+  assert.equal(run("scripts.length"),2);
+  assert.equal(run("usageOf(graphic).count"),1);
 });

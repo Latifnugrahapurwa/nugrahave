@@ -33,6 +33,7 @@ function metrics() {
 }
 
 function drawGrid(force = false) {
+  if (cursorJob && cursorJob.phase==="drag") { cursorJob.redraw=true; return; }
   if (!presetListEl.clientWidth) { lastWindow = ""; return; }
   const {cols, step} = metrics();
   const rows = Math.ceil(gridItems.length / cols);
@@ -79,7 +80,7 @@ function drawGrid(force = false) {
       card.draggable = false;
     }
     if (preset.type === "mogrt") {
-      card.title = "Klik kanan: render pratinjau di latar belakang (After Effects)";
+      card.title = "Seret ke track kosong setelah bingkai biru · Klik kanan untuk render AE";
       card.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         renderInBackground([preset]);
@@ -104,15 +105,6 @@ function drawGrid(force = false) {
       e.stopPropagation();
       applyNow();
     });
-    if (preset.type === "mogrt" && !addBtn.disabled) {
-      const direct = document.createElement("button");
-      direct.textContent = "Seret";
-      direct.title = "Siapkan drag ke track kosong di Timeline";
-      direct.draggable = false;
-      direct.addEventListener("dblclick", e=>e.stopPropagation());
-      direct.addEventListener("click",e=>{e.stopPropagation();armCursor(preset);});
-      overlay.appendChild(direct);
-    }
     overlay.appendChild(addBtn);
     previewBox.appendChild(overlay);
 

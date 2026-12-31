@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Nugrahave v14.1.0 - Development
+title Nugrahave v14.1.1 - Development
 for %%F in (client\studio.js client\index.html client\CSInterface.js host\index.jsx CSXS\manifest.xml) do (
   if not exist "%~dp0%%F" (
     echo File %%F tidak ada. Gabungkan patch dengan repository lengkap.
