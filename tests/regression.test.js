@@ -440,3 +440,14 @@ test("double click waits for release before Add and imports once", async t=>{
   assert.equal(run("scripts.length"),2);
   assert.equal(run("usageOf(graphic).count"),1);
 });
+test("quick release while waiting for hold does not clone or import",async t=>{
+  const run=cardFixture(t);
+  await run("let fire;setTimeout=fn=>{fire=fn};const pending=handlers.mousedown({...press,isTrusted:true});cancelPress();fire();pending");
+  assert.ok(run("!cursorJob && !applying && calls.length===0"));
+});
+test("host collision ends gesture without changing preset usage",async t=>{
+  const run=cardFixture(t);
+  await run("handlers.mousedown(press)");
+  await run('handlers.dragstart(dragEvent);cursorCall=async()=>({ok:false,error:"Benturan audio"});const end=cursorJob.done;handlers.dragend();end');
+  assert.ok(run("!cursorJob && !applying && !usageOf(graphic).count"));
+});

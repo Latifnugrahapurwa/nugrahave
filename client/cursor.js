@@ -29,7 +29,7 @@ function cursorEnd(job,message) {
   cursorUI.box.hidden=true;
   cursorJob=null;
   applying=false;
-  if (!dragSession) resetDrag();
+  resetDrag();
   if (job.quiet) setStatus(job.hint || "Siap");
   else if (message) setStatus(message);
   if (job.redraw) drawGrid(true);
@@ -60,9 +60,9 @@ function cursorImage() {
 function modifier(e) { return e.ctrlKey || e.shiftKey || e.metaKey || e.altKey; }
 function pressCard(e,card,preset) {
   if (e.button!==0 || e.detail>1 || modifier(e) || e.target.closest("button")) return;
-  return armCursor(preset,card);
+  return armCursor(preset,card,e.isTrusted);
 }
-async function armCursor(preset,card) {
+async function armCursor(preset,card,waitForHold) {
   if (activeJob) return setStatus("Tunggu render selesai sebelum menyeret MOGRT.");
   if (cursorJob || applying || dragSession) return;
   if (!fs.existsSync(preset.assetPath)) return setStatus("MOGRT tidak ditemukan.");
@@ -70,10 +70,17 @@ async function armCursor(preset,card) {
   job.done=new Promise(resolve=>{job.resolve=resolve;});
   applying=true;
   if (card) card.classList.add("checking");
-  cursorView("Memeriksa track…");
+  cursorView("Menyiapkan tab NV Drop…");
   try {
+    // A quick click or double-click must not open a temporary sequence.
+    if (card && waitForHold) {
+      await new Promise(resolve=>setTimeout(resolve,120));
+      if (job.cancelled) return cursorEnd(job,"");
+    }
     job.file=cursorImage();
+    job.opening=true;
     const res=await cursorCall({action:"arm",id:job.id,file:job.file,asset:preset.assetPath});
+    job.opening=false;
     if (!res || res.recovery || res.raw!==undefined) return cursorRecovery(job,"Periksa kunci. "+(res && res.recovery || "Respons host tidak valid."));
     if (!res.ok) return cursorEnd(job,res.error);
     if (!res.lanes) return settleInvalidArm(job);
@@ -81,7 +88,7 @@ async function armCursor(preset,card) {
     if (job.cancelled || Date.now()>=job.until || (card && card.isConnected===false)) return settleCursor(job,false);
     job.lanes=res.lanes;
     if (card) {card.classList.remove("checking");card.classList.add("guarded");}
-    cursorView("Siap · "+res.lanes);
+    cursorView("NV Drop · Seret ke celah di "+res.lanes);
     job.timer=setTimeout(()=>cancelPress(job),job.until-Date.now());
   } catch(e) {
     if (!job.file) cursorEnd(job,e.message);
@@ -114,7 +121,7 @@ function cursorStart(e,preset,card) {
     job.phase="drag";
     clearTimeout(job.timer);
     dragSession=preset;
-    setStatus("Lepas di "+job.lanes+". Esc untuk batal.");
+    setStatus("Lepas di celah tab NV Drop. Esc untuk batal.");
   } catch(err) {
     e.preventDefault();
     cancelPress(job);
@@ -124,7 +131,7 @@ function cursorStart(e,preset,card) {
 async function settleCursor(job,finish) {
   if (!job || job!==cursorJob || !["drag","ready","recover"].includes(job.phase)) return;
   clearTimeout(job.timer);job.phase="settling";
-  cursorView(finish?"Membaca titik lepas…":"Memulihkan kunci…");
+  cursorView(finish?"Memeriksa durasi dan benturan…":"Memulihkan kunci…");
   try {
     let res;
     for (let i=0;i<16;i++) {
@@ -153,6 +160,9 @@ async function recoverCursor() {
 cursorUI.stop.addEventListener("click",()=>settleCursor(cursorJob,false));
 document.addEventListener("mouseup",()=>cancelPress(),true);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)cancelPress();});
-if (window.addEventListener) window.addEventListener("blur",()=>cancelPress());
+if (window.addEventListener) window.addEventListener("blur",()=>{
+  // openSequence can briefly move keyboard focus away from the CEP panel.
+  if (cursorJob && !cursorJob.opening) cancelPress();
+});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")cancelPress();});
 setTimeout(recoverCursor,0);

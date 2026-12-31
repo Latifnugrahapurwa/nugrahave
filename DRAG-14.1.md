@@ -1,29 +1,22 @@
-# Nugrahave 14.2.0 · Seret MOGRT ke Timeline
-
-Fitur eksperimen untuk panel CEP. Tes lokal menggunakan simulasi host. Perilaku drop dan penguncian harus diverifikasi di versi Premiere yang dipakai. Mulai pada salinan project yang sudah disimpan.
+# Nugrahave 14.3.0 · Drag ke celah Timeline
 
 ## Cara memakai
 
-1. Buka salinan satu project saja. Hentikan playback. Siapkan track audio dan video kosong sepanjang sequence, termasuk transisi, tidak terkunci dan tidak di-mute. Jika seluruh track video berisi, panel juga menerima satu track baru yang ditambahkan Premiere di paling atas saat drop.
-2. Di Browse tekan dan tahan tombol kiri pada gambar atau judul kartu MOGRT. Hindari tombol favorit dan + Add. Tidak perlu mengaktifkan Seret MP4/MOV. Bingkai kuning berarti pemeriksaan sedang berjalan.
-3. Nugrahave mengunci sementara track video berisi di semua sequence project dan track audio berisi di sequence aktif, termasuk saat klik biasa sampai tombol dilepas. Kunci yang sudah ada dipertahankan. Bingkai biru dan daftar track berarti pemeriksaan berhasil. Jika bergerak terlalu cepat, file tidak dikirim. Lepas dan coba lagi dengan menahan kartu hingga biru. Jika host tidak mendukung pemeriksaan gunakan + Add.
-4. Tanpa melepas tombol kiri, seret kartu ke salah satu track kosong yang disebutkan lalu lepas pada waktu tujuan. Jika V1–V8 berisi, arahkan ke area kosong tepat di atas V8. Jika Premiere menolak, batalkan dan tambahkan V9 kosong secara manual sebelum mengulangi. Mulai menarik dalam lima detik. Drag ini tidak meminta konfirmasi. Jangan mengubah kunci, menekan modifier, pindah sequence, mengedit timeline atau menutup panel selama drag. Esc untuk batal. Tombol + untuk playhead tetap terpisah.
-5. Tunggu status akhir. Premiere menentukan titik awal aktual, termasuk snapping dan pembulatan frame. Nugrahave membaca tick dari titik tersebut, menggunakan track tempat penanda dilepas dan memeriksa hasil impor. Panjang bayangan gambar mengikuti durasi still Premiere, bukan panjang grafik. Cek durasi sesudah drop. Bila perlu, gunakan Undo Premiere dengan memeriksa setiap langkah. Undo panel hanya untuk parameter.
+1. Simpan cadangan dan buka satu project. Hentikan playback. Pilih sequence asal lalu pastikan track tujuan tidak terkunci dan tidak di-mute.
+2. Tekan thumbnail MOGRT dan tahan sampai bingkai biru dan tab Timeline **NV Drop** aktif. Mulai menyeret dalam lima detik. Jika tab gagal terbuka atau mouse terlanjur bergerak, lepaskan dan periksa status.
+3. Lepaskan di celah pada track video yang sudah ada di **NV Drop**. Posisi awal mengikuti snapping dan tampilan waktu pada salinan. Zoom dan scroll dapat berbeda dari sequence asal. Hindari tombol modifier, tab lain dan area pembuat track baru. Esc untuk batal.
+4. Tunggu hingga sequence asal aktif kembali. Periksa status di bawah Browse. Pemasangan yang dibatalkan tidak dipindahkan ke track lain atau playhead. Tombol + dan klik ganda tetap memakai aturan playhead lama.
 
-## Batas dan pemulihan
+## Cara kerja dan batas
 
-- CEP tidak menyediakan titik drop MOGRT siap pakai dalam alur ini. File gambar NV_Cursor.png tanpa audio diserahkan ke Premiere hanya setelah pemeriksaan kunci. Panel mengganti satu klip penanda dengan path yang cocok pada track kosong yang disetujui. File sumber berada di folder data Nugrahave/cursor. Project panel dapat menyimpan item gambar setelah drop. Ekstensi tidak menghapus bin pengguna.
-- Hindari melepas ke panel Project, sequence lain, track di tengah yang baru disisipkan atau bagian di luar daftar. Jika drop terlambat, target berubah atau proses terputus, hentikan percobaan dan periksa hasil sebelum mengulang. Bila ada NV_Cursor.png tersisa di Timeline, pilih hanya penanda tersebut dan gunakan Clear tanpa ripple. Jangan hapus file sumber dari disk.
-- Jika drag belum dimulai, lepas tombol mouse atau tekan Esc. Gunakan Pulihkan kunci apabila muncul. Jika Premiere berhenti mendadak, cek gembok di setiap sequence dan pulihkan hanya kunci yang sebelumnya terbuka. Status sesi tersimpan di memori host, tidak bertahan setelah Premiere ditutup.
-- Proses tidak atomik. Perubahan oleh pengguna, ekstensi lain atau perilaku host setelah verifikasi dapat membatalkan perlindungan. Jika kartu tidak merespons, mulai ulang Premiere setelah semua file diganti. Jangan gunakan saat menyunting project produksi sebelum verifikasi.
-- Untuk MOGRT pada track yang sudah terisi di tempat lain, gunakan + Add dengan playhead dan persyaratan ruang sesuai README. Mode Seret melarang seluruh track berisi, bahkan jika ada celah di bawah kursor.
+- Premiere menerima gambar penanda melalui CEP sebelum panel mengetahui lokasi drop. Karena itu, panel membuat salinan sequence sementara di project yang sama. Gambar hanya untuk membaca lokasi. Bayangan still selama drag dapat berbeda panjang dari grafik. Jangan mengedit tab NV Drop karena salinan ini akan dihapus.
+- Panel mengunci sementara track video di sequence lain termasuk sequence asal. Setelah penanda dilepas, panel menguji impor MOGRT pada salinan. Panel membandingkan tick awal dan akhir grafik dengan klip dan transisi di track tujuan pada sequence asal. Dua batas yang tepat bersentuhan boleh. Klip di track video berbeda boleh berada pada waktu yang sama.
+- MOGRT tanpa audio boleh melewati audio yang sedang dipakai. Untuk MOGRT bersuara panel memilih celah audio yang tersedia dan memeriksa perubahan pada salinan. Jika ada benturan, perubahan audio yang tidak dapat diverifikasi, penambahan track, atau perubahan struktur timeline, panel membatalkan pemasangan. Template multitrack atau template dengan audio lebih panjang dari grafik dapat ditolak.
+- Impor uji dan impor akhir adalah dua operasi Premiere terpisah. Panel mengandalkan hasil keduanya konsisten. Jangan mengganti file, mengubah gembok, pindah tab atau menjalankan ekstensi penyunting lain saat proses berlangsung. Bila hasil akhir berbeda, periksa Timeline sebelum mencoba lagi. API kunci track bergantung pada versi Premiere. Tidak ada jaminan transaksi atomik.
+- Salinan dapat memperlambat project besar. Riwayat Undo, status project dan item media di Project seperti NV_Cursor.png atau aset uji dapat berubah walau drop batal. Panel tidak membersihkan bin atau file sumber. Fungsi ini belum diuji pada instalasi Premiere asli.
 
-## Uji Adobe sebelum produksi
+## Pemulihan dan pengujian
 
-Bandingkan nama, jumlah, posisi awal dan akhir seluruh klip lama serta status gembok sebelum dan sesudah. Coba sequence berbeda frame rate, zoom, scrolling, snapping, dua sequence dalam satu project, track terkunci manual, transisi, pembatalan, MOGRT rusak dan MOGRT dengan audio. Pastikan waktu mulai mengikuti titik lepas meski playhead di lokasi berbeda. Jika ada perubahan tak terduga, hentikan penggunaan dan kembali ke salinan project.
+Jika terputus, tunggu drag selesai lalu tekan Pulihkan kunci jika tersedia. Periksa status gembok di semua sequence. Jika Premiere ditutup paksa, sesi hilang. Cek salinan NV Drop yang tertinggal dan hapus manual hanya setelah memastikan identitasnya. Jangan menghapus sequence asli. Periksa tiap langkah Undo Premiere karena penguncian dan salinan bisa menjadi langkah terpisah.
 
-## Referensi
-
-- [Adobe Premiere · Track lock](https://helpx.adobe.com/premiere/desktop/edit-projects/change-clip-sequence/track-lock-to-prevent-changes.html)
-- [Premiere scripting · Sequence.importMGT](https://ppro-scripting.docsforadobe.dev/sequence/sequence/#sequenceimportmgt)
-- [Adobe Developer Forums · keterbatasan Track.setLocked di CEP](https://forums.creativeclouddeveloper.com/t/track-lock-unlock-for-audiotrack-and-videotrack/12280)
+Uji di salinan project. Gunakan V2 dengan dua klip dan semua track audio terisi. Coba grafik tanpa suara yang pas di celah, geser satu frame ke kanan, coba pada transisi, lalu ulangi dengan grafik bersuara. Pastikan posisi awal, akhir, durasi dan jumlah klip lama serta status gembok tetap sama. Ulangi dengan Esc dan uji gagalnya impor.
