@@ -51,10 +51,38 @@ test("early cancel, late cancel and session ownership",()=>{
   assert.ok(f.video.locked);f.call("cancel");f.restored();
   f.call("arm");assert.equal(f.call("finish",{last:true}).ok,false);f.restored();
 });
-test("reject multi-project, occupied audio, transition, and muted target",()=>{
-  for(const change of [f=>f.app.projects.numProjects=2,f=>f.audio.clips=list({}),
-      f=>f.empty.transitions=list({}),f=>f.empty.isMuted=()=>true]){
+test("reject multi-project or occupied audio",()=>{
+  for(const change of [f=>f.app.projects.numProjects=2,f=>f.audio.clips=list({})]){
     const f=fixture();change(f);assert.equal(f.call("arm").ok,false);f.restored();
+  }
+});
+test("muted and transition tracks cannot be used even when a new lane is allowed",()=>{
+  for(const change of [f=>f.empty.transitions=list({}),f=>f.empty.isMuted=()=>true]){
+    const f=fixture();change(f);assert.match(f.call("arm").lanes,/di atas V3/);
+    const marker=f.drop();assert.equal(f.call("finish",{last:true}).ok,false);
+    assert.equal(f.empty.clips[0],marker);assert.equal(f.imports.length,0);f.restored();
+  }
+});
+test("eight occupied tracks stay protected while Premiere appends V9",()=>{
+  const f=fixture(),tracks=[f.video,...Array.from({length:7},(_,i)=>lane(10+i,false,{nodeId:100+i}))];
+  f.seq.videoTracks=list(...tracks);
+  assert.match(f.call("arm").lanes,/di atas V8/);assert.ok(tracks.every(t=>t.locked));
+  f.seq.videoTracks=list(...tracks,f.empty);f.drop();
+  assert.ok(f.call("finish").placed);
+  assert.deepEqual(f.imports,[["/x.mogrt","20004311234567899",8,1]]);
+  assert.ok(tracks.every(t=>!t.locked));f.restored();
+});
+test("reject ambiguous new tracks, foreign items or a changed track order",()=>{
+  for(const shape of ["middle","multiple","foreign","duplicate"]){
+    const f=fixture();f.seq.videoTracks=list(f.video,f.manual);
+    assert.ok(f.call("arm").ok);
+    f.seq.videoTracks=shape==="middle"?list(f.video,f.empty,f.manual):list(f.video,f.manual,f.empty);
+    if(shape==="multiple")f.seq.videoTracks=list(f.video,f.manual,f.empty,lane(9));
+    if(shape==="duplicate")f.empty.id=f.video.id;
+    const marker=f.drop();
+    if(shape==="foreign")f.empty.clips=list(marker,{});
+    assert.equal(f.call("finish",{last:true}).ok,false);assert.equal(f.imports.length,0);
+    assert.equal(f.empty.clips[0],marker);f.restored();
   }
 });
 test("failure halfway through locking releases only locks owned by this session",()=>{

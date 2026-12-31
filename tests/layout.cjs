@@ -29,6 +29,7 @@ async function check(){
     };
     allPresets=Array.from({length:100},(_,i)=>({id:String(i),name:"Title "+i,type:"mogrt",folder:"Demo",assetPath:"test.mogrt"}));
     renderSidebarAndGrid();
+    if(document.querySelector("#timelineDrop"))throw Error("Unexpected drop zone");
     fits(".topbar");fits(".pane-header");fits("#presetList");
     revealCard("99"); if(!cardById.has("99"))throw Error("Last card missing");
     document.querySelector("#tabEffects").click();
@@ -44,7 +45,7 @@ try {
   fs.writeFileSync(path.join(temp,"CSInterface.js"),"("+mock.toString()+")()");
   const file=path.join(temp,"index.html");
   fs.writeFileSync(file,fs.readFileSync(path.join(source,"index.html"),"utf8").replace("</body>","<script>("+check.toString()+")()</script></body>"));
-  for(const width of [320,380,420,720]){
+  for(const width of [320,380,420,680,720]){
     const html=execFileSync(process.env.CHROME||"google-chrome",["--headless","--disable-gpu","--user-data-dir="+path.join(temp,"profile"),"--window-size="+width+",640","--virtual-time-budget=1000","--dump-dom",pathToFileURL(file).href],{encoding:"utf8",timeout:30000,stdio:["ignore","pipe","pipe"]});
     if(!html.includes('data-layout="passed"')||html.includes('data-failed='))throw Error(width+"px "+html.match(/<body[^>]*>/)?.[0]);
     console.log(width+"px OK");

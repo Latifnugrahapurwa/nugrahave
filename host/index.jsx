@@ -384,6 +384,8 @@
     if (!sequences || !(sequences.numSequences > 0)) throw Error("Daftar sequence tidak tersedia.");
     session.scope = scope(seq);
     session.allowed = {};
+    session.videoIds = [];
+    for (var b=0; b<seq.videoTracks.numTracks; b++) session.videoIds.push(seq.videoTracks[b].id);
     session.tracks = [];
     session.audio = -1;
     var candidates = [], visited = false;
@@ -411,8 +413,10 @@
         }
       }
     }
-    if (!visited || !candidates.length || session.audio < 0)
-      throw Error("Siapkan satu track video dan satu audio kosong, aktif dan tidak terkunci.");
+    if (!visited || !session.videoIds.length) throw Error("Sequence video tidak tersedia.");
+    if (session.audio < 0) throw Error("Sediakan satu track audio kosong yang tidak terkunci atau di-mute.");
+    // Premiere may append one new track when the still is dropped above the top lane.
+    if (!candidates.length) candidates.push("area kosong di atas V"+session.videoIds.length);
     session.audioId = seq.audioTracks[session.audio].id;
     for (var j = 0; j < session.tracks.length; j++) {
       var item = session.tracks[j];
@@ -438,6 +442,15 @@
       if (ref.track.id !== ref.id || (ref.protect && !lockState(ref.track)))
         throw Error("Kunci atau struktur track berubah.");
     }
+    var count = session.videoIds.length;
+    if (seq.videoTracks.numTracks < count || seq.videoTracks.numTracks > count+1)
+      throw Error("Jumlah track berubah di luar operasi drop.");
+    for (var j=0; j<count; j++) {
+      if (seq.videoTracks[j].id !== session.videoIds[j])
+        throw Error("Urutan track video berubah.");
+      if (seq.videoTracks.numTracks===count+1 && seq.videoTracks[count].id===session.videoIds[j])
+        throw Error("ID track baru tidak unik.");
+    }
     var audio = seq.audioTracks[session.audio];
     if (!audio || audio.id !== session.audioId || lockState(audio) || audio.isMuted() || !emptyLane(audio))
       throw Error("Track audio tidak lagi kosong.");
@@ -448,7 +461,8 @@
     var seq = checkLanes(session), hit = null;
     for (var v = 0; v < seq.videoTracks.numTracks; v++) {
       var track = seq.videoTracks[v];
-      if (session.allowed["v"+v] !== track.id || lockState(track) || track.isMuted()) continue;
+      var appended = v === session.videoIds.length && track.id != null;
+      if (track.id == null || (!appended && session.allowed["v"+v] !== track.id) || lockState(track) || track.isMuted()) continue;
       if (track.clips.numItems !== 1 || track.transitions.numItems !== 0) continue;
       var clip = track.clips[0];
       if (!sameSource(clip, session.file)) continue;
@@ -462,6 +476,8 @@
     if (!emptyLane(hit.track)) throw Error("Penanda tidak dapat dilepas.");
     if (!(new File(session.asset)).exists) throw Error("File MOGRT tidak ditemukan.");
     checkLanes(session);
+    if (seq.videoTracks[hit.index].id !== hit.track.id || lockState(hit.track) || hit.track.isMuted() || !emptyLane(hit.track))
+      throw Error("Track tujuan berubah sebelum pemasangan.");
     var item = seq.importMGT(session.asset, hit.ticks, hit.index, session.audio);
     if (!item) throw Error("Premiere gagal mengimpor MOGRT.");
     if (String(item.start.ticks) !== hit.ticks || hit.track.clips.numItems !== 1 ||

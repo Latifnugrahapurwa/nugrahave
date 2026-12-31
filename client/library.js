@@ -288,9 +288,14 @@ let cardById = new Map();
 function addTreeRow(depth, chevron, icon, name, count, onClick) {
   const btn = document.createElement("button");
   btn.className = "nav-item";
-  btn.style.paddingLeft = `${6 + depth * 14}px`;
+  btn.style.paddingLeft = `${6 + Math.min(depth,4) * 11}px`;
   btn.title = name;
-  btn.innerHTML = `<span class="nav-name"><span class="chev">${chevron}</span>${icon} ${esc(name)}</span><span class="nav-count">${count}</span>`;
+  const symbols = {
+    all:'<path d="M2 2h5v5H2zM11 2h5v5h-5zM2 11h5v5H2zM11 11h5v5h-5z"/>',
+    folder:'<path d="M2 4a1 1 0 011-1h4l2 2h6a1 1 0 011 1v8a1 1 0 01-1 1H3a1 1 0 01-1-1z"/>',
+    file:'<rect x="2" y="3" width="14" height="12" rx="2"/><path d="m7 6 5 3-5 3z"/>'
+  };
+  btn.innerHTML = `<span class="chev">${chevron}</span><svg viewBox="0 0 18 18">${symbols[icon]}</svg><span class="nav-name">${esc(name)}</span><span class="nav-count">${count}</span>`;
   btn.addEventListener("click", onClick);
   folderNavEl.appendChild(btn);
   return btn;
@@ -307,7 +312,7 @@ function renderTree(q, collection=allPresets) {
   });
 
   folderNavEl.innerHTML = "";
-  const all = addTreeRow(0, "", "🗂", "All Presets", visible.length, () => {
+  const all = addTreeRow(0, "", "all", "Semua preset", visible.length, () => {
     selectedFolder = "ALL";
     renderSidebarAndGrid();
   });
@@ -318,7 +323,7 @@ function renderTree(q, collection=allPresets) {
     Array.from(folders).filter((f) => parentOf(f) === parent).sort().forEach((folder) => {
       if (focusFolder && !(folder === focusFolder || folder.startsWith(`${focusFolder}/`) || focusFolder.startsWith(`${folder}/`))) return;
       const open = Boolean(q) || expanded.has(folder);
-      const row = addTreeRow(depth, open ? "▾" : "▸", "📁", folder.split("/").pop(),
+      const row = addTreeRow(depth, open ? "▾" : "▸", "folder", folder.split("/").pop(),
         visible.filter((p) => inside(p, folder)).length, (e) => {
           // Klik 1x hanya memilih; segitiga atau klik 2x membuka/menutup
           const now = Date.now();
@@ -337,7 +342,7 @@ function renderTree(q, collection=allPresets) {
       if (!open) return;
       walk(folder, depth + 1);
       visible.filter((p) => p.folder === folder).forEach((p) => {
-        const file = addTreeRow(depth + 1, "", "📄", p.name, "", () => {
+        const file = addTreeRow(depth + 1, "", "file", p.name, "", () => {
           if (!inside(p, selectedFolder) && selectedFolder !== "ALL") {
             selectedFolder = p.folder;
             renderSidebarAndGrid();
@@ -361,7 +366,8 @@ function decorateFolder(btn, id) {
   if (labels[id] && LABELS.includes(labels[id])) btn.style.boxShadow = `inset 4px 0 0 ${labels[id]}`;
   const more = document.createElement("span");
   more.className = "nav-more";
-  more.textContent = "⋯";
+  more.textContent = "•••";
+  more.title = "Opsi folder";
   const open = (e) => {
     e.preventDefault();
     e.stopPropagation();

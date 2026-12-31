@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nugrahave 14.1.1</title>
+  <title>Nugrahave 14.2.0</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -20,26 +20,32 @@
   </header>
 
   <section id="panelPresets" class="panel active">
+    <div class="library-bar">
+      <button id="foldersToggle" class="icon-btn" title="Tampilkan atau sembunyikan folder" aria-label="Folder" aria-expanded="true">
+        <svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14"/></svg>
+      </button>
+      <div class="search-wrap">
+        <svg viewBox="0 0 20 20"><circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/></svg>
+        <input id="searchInput" type="search" placeholder="Cari preset atau folder" aria-label="Cari preset atau folder" />
+      </div>
+      <select id="collection" aria-label="Koleksi">
+        <option value="all">Semua</option><option value="star">Favorit</option>
+        <option value="recent">Terbaru</option><option value="frequent">Sering dipakai</option>
+      </select>
+      <button id="renderAllBtn" class="btn" hidden></button>
+    </div>
     <div class="composer-split">
       <aside class="sidebar">
-        <div class="search-wrap">
-          <input id="searchInput" type="search" placeholder="Cari preset..." />
-        </div>
-        <select id="collection" aria-label="Koleksi">
-          <option value="all">Semua preset</option><option value="star">★ Favorit</option>
-          <option value="recent">Terakhir dipakai</option><option value="frequent">Sering dipakai</option>
-        </select>
-        <label class="nativeSwitch" title="Eksperimental. Premiere dapat menimpa klip di titik lepas."><input type="checkbox" id="nativeVideo"> Seret video</label>
+        <div class="nav-title">FOLDER</div>
         <nav id="folderNav" class="folder-nav"></nav>
+        <label class="nativeSwitch" title="Khusus MP4/MOV. Premiere dapat menimpa klip di titik lepas."><input type="checkbox" id="nativeVideo"> Seret MP4/MOV</label>
       </aside>
       <main class="preview-pane">
         <div class="pane-header">
-          <span id="activeFolderTitle" class="pane-title">All Presets</span>
-          <input id="sizeInput" type="range" min="130" max="360" value="190" title="Ukuran pratinjau" />
-          <button id="renderAllBtn" class="btn btn-primary" hidden></button>
-          <span id="activeFolderCount" class="pane-count">0 items</span>
+          <span id="activeFolderTitle" class="pane-title">Semua preset</span>
+          <span id="activeFolderCount" class="pane-count"></span>
+          <input id="sizeInput" type="range" min="126" max="295" value="148" title="Ukuran pratinjau" aria-label="Ukuran kartu" />
         </div>
-        <div id="timelineDrop" title="MOGRT dipasang di playhead setelah konfirmasi">Seret MOGRT ke sini · Playhead</div>
         <div id="presetList" class="preset-grid"></div>
       </main>
     </div>

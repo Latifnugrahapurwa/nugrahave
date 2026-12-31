@@ -4,7 +4,6 @@ const cursorUI = {
   box: document.getElementById("cursorBox"),
   note: document.getElementById("cursorNote"), stop: document.getElementById("cursorStop")
 };
-let cursorJob = null;
 function cursorCall(body) {
   return evalHost(`nugrahaveCursor('${escapeJsString(JSON.stringify(body))}')`);
 }
@@ -16,7 +15,7 @@ function cursorView(note) {
     cursorUI.stop.disabled=false;
   } else {
     cursorUI.box.hidden=true;
-    dropZone.textContent=note;
+    setStatus(note);
   }
 }
 function releaseCard(job) {
@@ -31,7 +30,8 @@ function cursorEnd(job,message) {
   cursorJob=null;
   applying=false;
   if (!dragSession) resetDrag();
-  if (message && (!job.quiet || job.phase==="recover")) setStatus(message);
+  if (job.quiet) setStatus(job.hint || "Siap");
+  else if (message) setStatus(message);
   if (job.redraw) drawGrid(true);
 }
 function cursorRecovery(job,message) {
@@ -63,7 +63,8 @@ function pressCard(e,card,preset) {
   return armCursor(preset,card);
 }
 async function armCursor(preset,card) {
-  if (cursorJob || applying || dragSession || activeJob) return;
+  if (activeJob) return setStatus("Tunggu render selesai sebelum menyeret MOGRT.");
+  if (cursorJob || applying || dragSession) return;
   if (!fs.existsSync(preset.assetPath)) return setStatus("MOGRT tidak ditemukan.");
   const job=cursorJob={phase:"arming",preset,card,until:Date.now()+5000,id:require("crypto").randomBytes(12).toString("hex")};
   job.done=new Promise(resolve=>{job.resolve=resolve;});
@@ -103,7 +104,7 @@ function cursorStart(e,preset,card) {
       job.preset!==preset || job.card!==card || (card && card.isConnected===false) ||
       !allPresets.includes(preset) || modifier(e) || !e.dataTransfer || !fs.existsSync(job.file)) {
     e.preventDefault();
-    if (job && job.phase==="arming") setStatus("Pemeriksaan belum selesai. Tahan kartu hingga biru sebelum menggeser.");
+    if (job && job.phase==="arming") job.hint="Tahan sebentar sampai bingkai biru, lalu seret ke Timeline.";
     cancelPress(job);
     return;
   }
@@ -113,8 +114,6 @@ function cursorStart(e,preset,card) {
     job.phase="drag";
     clearTimeout(job.timer);
     dragSession=preset;
-    dropZone.classList.add("ready");
-    dropZone.textContent="Lepas di sini untuk Playhead";
     setStatus("Lepas di "+job.lanes+". Esc untuk batal.");
   } catch(err) {
     e.preventDefault();

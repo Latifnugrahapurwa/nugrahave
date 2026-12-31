@@ -23,7 +23,7 @@ searchInputEl.addEventListener("input", () => {
 const sizeEl = document.getElementById("sizeInput");
 const applySize = () => presetListEl.style.setProperty("--card-min", `${sizeEl.value}px`);
 try {
-  sizeEl.value = localStorage.getItem("cardSize") || sizeEl.value;
+  sizeEl.value = localStorage.getItem("browseSize142") || sizeEl.value;
 } catch (_) {}
 applySize();
 sizeEl.addEventListener("input", () => {
@@ -31,8 +31,17 @@ sizeEl.addEventListener("input", () => {
   presetListEl.scrollTop = 0;
   drawGrid(true);
   try {
-    localStorage.setItem("cardSize", sizeEl.value);
+    localStorage.setItem("browseSize142", sizeEl.value);
   } catch (_) {}
 });
 
+const foldersToggle=document.getElementById("foldersToggle");
+function toggleFolders(collapse) {
+  panelPresetsEl.classList.toggle("folders-hidden",collapse);
+  if (foldersToggle.setAttribute) foldersToggle.setAttribute("aria-expanded",String(!collapse));
+  drawGrid(true);
+}
+foldersToggle.addEventListener("click",()=>toggleFolders(!panelPresetsEl.classList.contains("folders-hidden")));
+if (window.innerWidth<=400) toggleFolders(true);
 loadPresets();
+new ResizeObserver(() => drawGrid()).observe(presetListEl);

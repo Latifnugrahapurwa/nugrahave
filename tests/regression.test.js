@@ -321,22 +321,19 @@ test("native video drag disabled on startup and only exports the requested media
   assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),run("video.assetPath"));
   run("resetDrag()");assert.equal(run("scripts.length"),0);
 });
-test("MOGRT drag supplies no file and requires confirmation even when Add dialog is off",async t=>{
+test("MOGRT never uses unguarded video drag or an internal drop zone",t=>{
   const run=dragFixture(t);
-  run("studio.confirm=false;window.confirm=()=>false;startDrag(dragEvent,graphic)");
-  assert.equal(run("Object.keys(payloads).join()"),"application/x-nugrahave-id");
-  await run("dropGraphic(dragEvent)");
-  assert.equal(run("scripts.length"),1);
-  await run("window.confirm=()=>true;startDrag(dragEvent,graphic);dropGraphic(dragEvent)");
-  assert.equal(run("scripts.length"),3);
-  await run("dropGraphic(dragEvent)");assert.equal(run("scripts.length"),3);
-  assert.equal(run("usageOf(graphic).count"),1);
+  run("nativeToggle.checked=true;startDrag(dragEvent,graphic)");
+  assert.ok(run("dragEvent.cancelled && Object.keys(payloads).length===0"));
+  assert.doesNotMatch(read("client/index.html"),/timelineDrop|Seret MOGRT ke sini/);
+  assert.doesNotMatch(read("client/dragdrop.js"),/dropGraphic|application\/x-nugrahave-id/);
 });
-test("cancelled, unknown and stale drops do not call Premiere",async t=>{
-  const run=dragFixture(t);
-  await run("startDrag(dragEvent,graphic);resetDrag();dropGraphic(dragEvent)");
-  await run('startDrag(dragEvent,graphic);payloads["application/x-nugrahave-id"]="other";dropGraphic(dragEvent)');
-  await run("startDrag(dragEvent,graphic);allPresets=[];dropGraphic(dragEvent)");
+test("dropping back in the panel cancels the gesture without Add",async t=>{
+  const run=cardFixture(t);
+  await run("handlers.mousedown(press)");
+  await run("handlers.dragstart(dragEvent);cancelPanelDrop(dragEvent)");
+  run("handlers.dragend()");
+  assert.equal(run("calls.join()"),"arm,cancel");
   assert.equal(run("scripts.length"),0);
 });
 test("folder removal cleans paused queue, failures and usage",t=>{

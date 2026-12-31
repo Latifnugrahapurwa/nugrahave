@@ -15,11 +15,12 @@ function renderSidebarAndGrid() {
     return okFolder && okQ;
   });
 
-  activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "All Presets" : selectedFolder;
-  activeFolderCountEl.textContent = `${filtered.length} items`;
+  activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "Semua preset" : selectedFolder.split("/").pop();
+  activeFolderTitleEl.title = selectedFolder==="ALL" ? "Semua preset" : selectedFolder;
+
 
   gridItems = filtered;
-  activeFolderCountEl.textContent = gridItems.length + " items";
+  activeFolderCountEl.textContent = String(gridItems.length);
   presetListEl.scrollTop = 0;
   drawGrid(true);
 }
@@ -29,7 +30,7 @@ function metrics() {
   const available = Math.max(1, presetListEl.clientWidth - 20);
   const cols = Math.max(1, Math.floor((available + 10) / (Number(sizeEl.value) + 10)));
   const width = (available + 10) / cols - 10;
-  return { cols, step: Math.ceil(width * 9 / 16) + 40 };
+  return { cols, step: Math.ceil(width * 9 / 16) + 42 };
 }
 
 function drawGrid(force = false) {
@@ -80,17 +81,18 @@ function drawGrid(force = false) {
       card.draggable = false;
     }
     if (preset.type === "mogrt") {
-      card.title = "Seret ke track kosong setelah bingkai biru · Klik kanan untuk render AE";
+      card.title = preset.name+" · Tahan hingga biru, lalu seret ke Timeline · Klik kanan untuk render AE";
       card.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         renderInBackground([preset]);
       });
     }
     const state = preset.type === "mogrt" ? previewState(preset) : "ok";
-    if (state !== "ok") {
+    if (state === "stale") {
       const badge = document.createElement("span");
       badge.className = "preview-badge";
-      badge.textContent = state === "stale" ? "Perlu dirender ulang" : "Belum dirender";
+      badge.textContent = "Refresh";
+      badge.title="Render ulang preview";
       previewBox.appendChild(badge);
     }
 
@@ -98,7 +100,8 @@ function drawGrid(force = false) {
     overlay.className = "add-overlay";
     const addBtn = document.createElement("button");
     addBtn.disabled = !fs.existsSync(preset.assetPath);
-    addBtn.textContent = preset.type === "mogrt" ? "+ Add" : "+ Bin";
+    addBtn.textContent = preset.type === "mogrt" ? "+" : "+ Bin";
+    addBtn.title = preset.type === "mogrt" ? "Pasang di playhead" : "Impor ke bin";
     addBtn.addEventListener("dblclick", e => e.stopPropagation());
     addBtn.addEventListener("click", (e) => {
       if (e.detail > 1) return;
@@ -114,8 +117,8 @@ function drawGrid(force = false) {
 
     card.appendChild(previewBox);
     const star = document.createElement("button");
-    star.className = "star";
-    star.title = "Favorit";
+    star.className = usageOf(preset).star ? "star marked" : "star";
+    star.title = usageOf(preset).star ? "Hapus dari favorit" : "Tambahkan ke favorit";
     star.textContent = usageOf(preset).star ? "★" : "☆";
     star.addEventListener("dblclick", e => e.stopPropagation());
     star.addEventListener("click", e => {
@@ -140,7 +143,6 @@ function revealCard(id) {
 
 presetListEl.addEventListener("scroll", () => drawGrid());
 
-new ResizeObserver(() => drawGrid()).observe(presetListEl);
 
 async function importFolder() {
   const picked = await pickFolderNativeExplorer();

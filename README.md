@@ -1,21 +1,21 @@
-# Nugrahave 14.1.1
+# Nugrahave 14.2.0
 
 Panel CEP untuk Premiere Pro. Manifest menargetkan Premiere 22+ dengan CSXS 11+. Verifikasi versi Premiere yang dipakai sebelum menggunakan panel pada project produksi.
 
 ## Memasang pembaruan
 
 1. Tutup Premiere. Cadangkan project dan folder data Nugrahave di AppData.
-2. Ekstrak isi ZIP di root salinan repository berbasis commit `1328911` (14.0.1) atau patch 14.1.0. Gabungkan folder, timpa file yang sama. Pertahankan file lama lain, termasuk CSInterface.js dan presets/built-in.
-3. Untuk GitHub, commit isi hasil ekstraksi termasuk .github/workflows dan .gitignore. ZIP ini hanya berisi perubahan. Di Windows, bila sudah memakai junction ke folder tersebut, buka lagi Premiere. Untuk instalasi pengembangan pertama, jalankan Install-Nugrahave.bat. Di macOS gunakan `sh install-mac.command` (belum diuji).
+2. Ekstrak ZIP ke root salinan repository berbasis commit `c618dfd` (14.1.1). Gabungkan folder dan timpa file yang sama. Pertahankan file lain termasuk CSInterface.js dan presets.
+3. Untuk GitHub, commit isi hasil ekstraksi termasuk .github/workflows. ZIP ini hanya berisi perubahan. Di Windows, bila sudah memakai junction ke folder tersebut, buka lagi Premiere. Untuk instalasi pengembangan pertama, jalankan Install-Nugrahave.bat. Di macOS gunakan `sh install-mac.command` (belum diuji).
 4. Buka Window → Extensions → Nugrahave. Uji pada salinan project dahulu.
 
 Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Windows menyediakan opsi PlayerDebugMode yang awalnya tidak dicentang. Ekstensi development tanpa tanda tangan perlu izin tersebut. Pengaturan berlaku untuk seluruh CEP 11/12 dan bertahan setelah uninstall. Installer menolak folder junction. Workflow GitHub Actions membangun installer development setelah tes lulus. Untuk paket bertanda tangan gunakan Build-ZXP.bat beserta ZXPSignCmd. Paket hanya menyertakan preset built-in. Folder built-in masih kosong pada versi awal.
 
 ## Seret dari Browse
 
-- **MOGRT langsung ke Timeline (eksperimental)** · Buka hanya satu project dan gunakan salinan. Sediakan satu track video dan satu audio yang benar-benar kosong, tidak di-mute dan tidak terkunci. Tekan kartu MOGRT, tunggu bingkai biru sambil menahan tombol mouse, lalu seret langsung ke salah satu track V yang ditampilkan. Tidak ada dialog untuk drag langsung. Selama pemeriksaan dan drag, track video berisi di seluruh sequence project serta audio berisi di sequence aktif dikunci sementara. Baca [petunjuk dan pemulihan](DRAG-14.1.md) sebelum menggunakan.
-- **Zona Playhead** · Atur playhead Premiere. Seret kartu ke zona Playhead di panel dan periksa waktu serta track sebelum menyetujui. Konfirmasi selalu berlaku untuk drag. Melepas di luar zona ini tidak memasang grafik. Untuk pemasangan cepat gunakan + Add.
-- **MP4/MOV** · Mode eksperimental dinonaktifkan setiap panel dimuat. Centang Seret video dan terima peringatan untuk menyeret kartu ke area kosong di Timeline. Premiere menangani drop langsung. Klip audio dan video bisa tertimpa. Mode ini tidak menjalankan pemeriksaan ruang + Add, tidak tercatat di Undo panel dan tidak memperbarui statistik karena hasil aktual tidak dikonfirmasi host. Jika kursor ditolak, gunakan + Bin dan seret dari Project.
+- **MOGRT langsung ke Timeline (eksperimental)** · Buka salinan satu project dan sediakan satu track audio kosong yang aktif dan tidak terkunci. Tekan kartu hingga berbingkai biru. Seret ke track video kosong pada waktu tujuan. Bila semua track berisi, coba lepas tepat di atas track tertinggi agar Premiere menambah track. Bila ditolak, tambahkan satu track video kosong secara manual. Track berisi dikunci sementara. [Petunjuk dan pemulihan](DRAG-14.1.md).
+- **Browse** · Gunakan ikon kiri pencarian untuk menyembunyikan folder. Slider mengatur ukuran kartu. Tombol + tetap memasang di playhead. Drag langsung tidak meminta konfirmasi dan tidak memakai kotak drop.
+- **MP4/MOV** · Mode eksperimental dinonaktifkan setiap panel dimuat. Centang Seret MP4/MOV dan terima peringatan untuk menyeret kartu ke area kosong di Timeline. Premiere menangani drop langsung. Klip audio dan video bisa tertimpa. Mode ini tidak menjalankan pemeriksaan ruang + Add, tidak tercatat di Undo panel dan tidak memperbarui statistik karena hasil aktual tidak dikonfirmasi host. Jika kursor ditolak, gunakan + Bin dan seret dari Project.
 - Uji dahulu pada sequence duplikat. AUDIT-14.0.1.md adalah catatan versi sebelumnya.
 
 ## Fitur v14
