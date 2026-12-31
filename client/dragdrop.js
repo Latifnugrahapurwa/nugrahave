@@ -1,10 +1,7 @@
 let cursorJob = null;
 let applying = false;
 async function applyPreset(preset) {
-  if(cursorJob && cursorJob.done && ["arming","ready","settling"].includes(cursorJob.phase)){
-    const job=cursorJob;cancelPress(job);await job.done;
-  }
-  if(cursorJob)return;
+  if (cursorJob) return;
   if (applying) return;
   applying = true;
   try {
@@ -32,7 +29,7 @@ async function applyPreset(preset) {
 let dragSession=null;
 function resetDrag() { dragSession = null; }
 
-// Only video files use this path. MOGRT requires an armed native drag.
+// Only video files use this path. MOGRT uses a preview-only native source.
 function startDrag(e, preset) {
   if (!/^(mp4|mov)$/.test(preset.type) || cursorJob || applying ||
       !fs.existsSync(preset.assetPath) || !e.dataTransfer) return e.preventDefault();
@@ -45,15 +42,10 @@ function startDrag(e, preset) {
 }
 function attachDrag(card,preset) {
   if(preset.type==="mogrt"){
-    card.draggable=true;
+    card.draggable=false;
+    card.addEventListener("mouseenter",()=>{if(process.platform==="win32")previewReady().catch(()=>{});});
+    card.addEventListener("dragstart",e=>e.preventDefault());
     card.addEventListener("mousedown",e=>pressCard(e,card,preset));
-    card.addEventListener("dragstart",e=>{
-      if(e.target.closest("button"))return e.preventDefault();
-      cursorStart(e,preset,card);
-    });
-    card.addEventListener("dragend",()=>{
-      if(cursorJob && cursorJob.card===card && cursorJob.phase==="drag")settleCursor(cursorJob,true);
-    });
     return;
   }
   card.draggable=true;

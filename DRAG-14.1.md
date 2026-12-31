@@ -1,11 +1,14 @@
-# 14.6 · Seret ke Timeline
+# Nugrahave 14.7 · Drop di track pilihan
 
-Tekan thumbnail hingga bingkainya biru, seret ke track video kosong yang disebut pada status dan lepaskan. Jika semua track sudah berisi, coba area di atas track paling atas jika versi Premiere mendukung penambahan track saat drop. Esc membatalkan. Gunakan satu project dengan sequence aktif. Uji pada salinan dahulu.
+Seret kartu ke celah di track video aktif. Lepas pada posisi tujuan. Esc membatalkan. Tidak ada pilihan track otomatis. Track lain tidak dikunci dan panel tidak membuat track tambahan. Jika V6 penuh pada saat yang dituju, drop batal meskipun V9 kosong.
 
-Premiere menerima MOV Photo-JPEG tanpa suara melalui drag file CEP. Panjang media dibuat dari metadata MOGRT hingga ketelitian milidetik. Premiere menentukan bayangan klip, pembulatan frame, snapping dan waktu drop. Panel membaca posisi aktual dalam ticks, melepas hanya klip MOV yang cocok tanpa ripple lalu memanggil importMGT di posisi itu. Preview menunjukkan panjang klip, bukan animasi grafik final. Tidak ada overlay Windows, pembacaan layar, kalibrasi atau pergantian sequence.
+## Cara kerja
 
-Track video berisi di semua sequence dan track audio berisi di sequence aktif dikunci sementara. Jangan mengubah kunci, berpindah tab atau memakai modifier selama drag. Track video harus kosong sepanjang sequence termasuk transisi. Panel tidak bisa menolak benturan sebelum Premiere meletakkan MOV di track yang tidak dikunci. Template tanpa suara dapat dipasang saat audio penuh. Template bersuara membutuhkan satu track audio kosong. Metadata tidak lengkap atau durasi di luar 1/120 hingga 300 detik membatalkan drag.
+Windows OLE mengirim MOV tanpa audio sebagai preview selama drag. Saat mouse dilepas, helper meminta pembatalan drag file dan hanya mengirim lokasi untuk pemeriksaan. Panel menghitung frame dari posisi mouse, playhead dan ruler. MOGRT dipasang dengan importMGT setelah pemeriksaan track, klip, transisi, perubahan sequence, file dan durasi. Untuk grafik bersuara, panel mencari celah audio yang cukup panjang. Tombol + tetap menggunakan playhead. Drag video MP4/MOV tetap mengikuti aturan Premiere dan dapat menimpa klip.
 
-File MOV cache ada di folder data Nugrahave/drag-media dan dapat tetap muncul di Project. Jangan menghapus sumber selama masih dirujuk project. Jika penggantian terputus, periksa Timeline dan gunakan Clear hanya pada NV_Duration yang tertinggal. Bila muncul Pulihkan kunci, gunakan setelah drag berakhir. Jika Premiere ditutup paksa, periksa gembok di tiap sequence. Impor dan pelepasan merupakan operasi terpisah dan Undo dapat memerlukan beberapa langkah.
+## Batas
 
-Tes simulasi dan dekode media belum memverifikasi perilaku versi Premiere terpasang. Periksa posisi, durasi, pembatalan dan gembok pada project uji.
+- Khusus Windows dengan Windows PowerShell 5.1, .NET Framework dan izin Add-Type. Tidak ada overlay Windows. Helper membaca piksel area jendela Premiere sekali setelah pelepasan yang diterima, secara lokal dalam memori. Gambar tidak dikirim ke jaringan atau ditulis ke disk.
+- Gunakan Timeline aktif dengan playback berhenti, ruler timecode standar, playhead biru, label V1 dan pemisah seluruh track video terlihat pada monitor yang sama. Jika pembacaan gagal, pemasangan dibatalkan. Tema, skala monitor, drop-frame, tampilan track dan zoom dapat memengaruhi ketelitian. Preview dapat mengikuti snapping Premiere, sedangkan pemasangan mengikuti piksel cursor yang dibulatkan ke frame.
+- Preview MOV memakai metadata durasi antara 1/120 dan 300 detik. Bila Premiere mengimpor dengan durasi berbeda dari metadata, periksa hasil dan gunakan Undo bila perlu. Tidak ada rollback otomatis. Uji pada salinan project sebelum produksi.
+- Saat mengganti versi, tutup Premiere terlebih dahulu. Jika versi lama terhenti di tengah drag, periksa kunci yang tertinggal. Versi ini menghormati kunci pengguna.

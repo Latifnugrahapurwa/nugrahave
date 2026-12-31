@@ -70,7 +70,7 @@ function drawGrid(force = false) {
 
 
     card.addEventListener("dblclick", e=>{
-      if(!e.target.closest("button") && Date.now()>(card.suppressAddUntil||0)) applyNow();
+      if(!cursorJob && !e.target.closest("button") && Date.now()>(card.suppressAddUntil||0)) applyNow();
     });
 
     const previewBox = document.createElement("div");
