@@ -317,3 +317,10 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .topbar-actions > button + button { margin-left:5px; }
 .preset-grid .card { -webkit-user-select:none; user-select:none; }
 .preset-grid .card img,.preset-grid .card video { -webkit-user-drag:none; }
+#cursorBox:not([hidden]) { padding:8px; color:#ffc478; font-size:12px; }
+#cursorStop { margin:4px; }
+#folderNav .chev { width:16px; line-height:25px; }
+#folderNav .nav-name { min-width:0; }
+#folderNav .nav-item { gap:2px; }
+#folderNav .nav-more { padding:6px 3px; }
+.add-overlay button { min-width:24px; min-height:22px; }

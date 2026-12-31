@@ -26,9 +26,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile preview-only OLE drag source
-        shell: powershell
-        run: Add-Type -Path ./client/NativePreview.cs -ReferencedAssemblies System.dll,System.Core.dll,System.Drawing.dll,System.Windows.Forms.dll
       - name: Compile development installer
         shell: pwsh
         run: |
@@ -40,5 +37,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Nugrahave-v14-Windows-development
-          path: Output/Nugrahave-Setup-v14.7.0.exe
+          path: Output/Nugrahave-Setup-v14.7.1.exe
           if-no-files-found: error

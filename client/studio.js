@@ -304,7 +304,7 @@ function diagnostics() {
   button(actions,"Periksa ulang",()=>openTool("diag"));
   button(actions,"Simpan log",()=>{
     const file=path.join(dataDir,"diagnostics-"+Date.now()+".json");
-    writeJsonSafe(file,{version:"14.7.0",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
+    writeJsonSafe(file,{version:"14.7.1",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
     showInExplorer(dataDir); setStatus("Log lokal disimpan.");
   });
   button(actions,"Kosongkan",()=>{events.length=0;openTool("diag");});

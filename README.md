@@ -1,11 +1,11 @@
-# Nugrahave 14.7.0
+# Nugrahave 14.7.1
 
 Panel CEP untuk Premiere Pro. Manifest menargetkan Premiere 22+ dengan CSXS 11+. Verifikasi versi Premiere yang dipakai sebelum menggunakan panel pada project produksi.
 
 ## Memasang pembaruan
 
 1. Tutup Premiere. Cadangkan project dan folder data Nugrahave di AppData.
-2. Ekstrak ZIP ke root repository versi 14.5.0 (commit `77ebce0`) atau patch 14.6.0. Timpa semua berkas yang sama, termasuk host/index.jsx.
+2. Ekstrak ZIP ke root repository v14.7.0 (commit `364f4d4`). Timpa seluruh file yang sama, termasuk host/index.jsx, client/NativePreview.cs dan workflow GitHub. Jangan hapus library pengguna.
 3. Untuk GitHub, commit isi hasil ekstraksi termasuk .github/workflows. ZIP ini hanya berisi perubahan. Di Windows, bila sudah memakai junction ke folder tersebut, buka lagi Premiere. Untuk instalasi pengembangan pertama, jalankan Install-Nugrahave.bat. Di macOS gunakan `sh install-mac.command` (belum diuji).
 4. Buka Window → Extensions → Nugrahave. Uji pada salinan project dahulu.
 
@@ -13,7 +13,7 @@ Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Window
 
 ## Seret dari Browse
 
-- **MOGRT di celah Timeline (Windows, eksperimental)** · Seret kartu ke celah di track pilihan. Preview memakai drag media native. Panel membaca lokasi saat mouse dilepas lalu memeriksa ruang sebelum impor. [Batas dan penggunaan](DRAG-14.1.md).
+- **Drag MOGRT** · Seret dari thumbnail saat bingkai biru. Premiere menangani preview MOV dan snapping. Perlindungan native memerlukan track video kosong. Untuk celah di track berisi, gunakan + di playhead. [Hasil audit dan batas penggunaan](DRAG-14.1.md).
 - **Browse** · Gunakan ikon kiri pencarian untuk menyembunyikan folder. Slider mengatur ukuran kartu. Tombol + tetap memasang di playhead. Drag langsung tidak meminta konfirmasi dan tidak memakai kotak drop.
 - **MP4/MOV** · Seret langsung ke Premiere atau klik ganda untuk impor ke bin. Drag video mengikuti perilaku Premiere dan dapat menimpa klip. Gunakan area kosong untuk video beserta audionya. Pemeriksaan celah hanya untuk MOGRT.
 - Uji dahulu pada sequence duplikat. AUDIT-14.0.1.md adalah catatan versi sebelumnya.
@@ -32,7 +32,7 @@ Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Window
 ## Penggunaan
 
 - Browse → Import Folder untuk MOGRT, MOV dan MP4. Tombol Batal menghentikan impor setelah operasi file yang sedang berjalan selesai. File asli tetap di tempatnya.
-- Klik dua kali atau + Add untuk MOGRT. Sediakan track video atas dan satu track audio yang tidak dikunci, tidak di-mute dan kosong dari playhead hingga akhir. Ini berlaku juga untuk template tanpa audio. Panel tidak menambah track atau membuat marker.
+- Untuk MOGRT, tombol + atau klik ganda memeriksa ruang di playhead dari track aktif tertinggi yang tidak terkunci. Jika durasi tidak terbaca, track harus kosong dari playhead hingga akhir. Template yang terbaca tanpa suara tidak membutuhkan celah audio.
 - Untuk MP4/MOV, + Bin atau klik dua kali mengimpor salinan ke Nugrahave Media. Tempatkan video di timeline lewat Premiere. Salinan video dipertahankan saat folder dihapus agar referensi project tetap tersedia.
 - Preview memakai thumbnail MOGRT atau file pendamping bernama sama dengan ekstensi gif, webm, png atau jpg. Render AE menggunakan aerender.exe Windows untuk template After Effects yang kompatibel dan template Lossless AVI tanpa kompresi. Klik kanan pada kartu MOGRT untuk merender ulang. Cache lama mungkin perlu dirender lagi. Render tidak menggunakan sequence aktif.
 - Edit mengubah klip pertama yang dipilih. Undo/Redo berlaku untuk properti yang diedit lewat panel selama sesi tersebut. Jika pilihan, susunan efek, atau nilai berubah di luar panel, tekan Sync dan periksa kembali. Ganti media lewat Properties di Premiere.

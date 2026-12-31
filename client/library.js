@@ -77,13 +77,18 @@ function copyUnique(src, destDir, fileName) {
   return dest;
 }
 
+function normalizedFolder(value){
+  return String(value||"User").replace(/\\/g,"/").split("/").filter(s=>s && s!=="." && s!=="..").join("/")||"User";
+}
 function readUserData() {
   if (!fs.existsSync(userManifestPath)) return { presets: [], removed: [], labels: {} };
   // Manifest rusak: lempar error, jangan sampai tertimpa daftar kosong
-  const data = JSON.parse(fs.readFileSync(userManifestPath, "utf8"));
-  data.presets = data.presets || [];
-  data.removed = data.removed || [];
-  data.labels = data.labels || {};
+  const data = JSON.parse(fs.readFileSync(userManifestPath, "utf8").replace(/^\uFEFF/,""));
+  if(!Array.isArray(data.presets) || data.presets.some(p=>!p || typeof p!=="object"))
+    throw Error("Format manifest tidak valid. File asli dipertahankan.");
+  for(const p of data.presets) p.folder=normalizedFolder(p.folder || p.category);
+  if(!Array.isArray(data.removed))data.removed=[];
+  if(!data.labels || typeof data.labels!=="object" || Array.isArray(data.labels))data.labels={};
   return data;
 }
 
@@ -136,7 +141,9 @@ function loadPresets() {
     }));
     allPresets = [...builtIn, ...user]
       .filter((p) => p.assetPath && ALLOWED_EXT.has(path.extname(p.assetPath).toLowerCase()))
-      .map((p) => ({ ...p, folder: p.folder || p.category || "User" }));
+      .map((p) => ({ ...p, name:String(p.name||path.basename(p.assetPath)),type:path.extname(p.assetPath).slice(1).toLowerCase(),folder: normalizedFolder(p.folder || p.category) }));
+    if(selectedFolder!=="ALL" && !allPresets.some(p=>inside(p,selectedFolder)))selectedFolder="ALL";
+    if(focusFolder && !allPresets.some(p=>inside(p,focusFolder)))focusFolder="";
   } catch (e) {
     setStatus(`Gagal memuat preset: ${e.message}`);
   }
@@ -311,9 +318,10 @@ function renderTree(q, collection=allPresets) {
     parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join("/")));
   });
 
+  const previousScroll=folderNavEl.scrollTop;
   folderNavEl.innerHTML = "";
   const all = addTreeRow(0, "", "all", "Semua preset", visible.length, () => {
-    selectedFolder = "ALL";
+    selectedFolder = "ALL";focusFolder="";
     renderSidebarAndGrid();
   });
   if (selectedFolder === "ALL") all.className += " active";
@@ -328,13 +336,16 @@ function renderTree(q, collection=allPresets) {
           // Klik 1x hanya memilih; segitiga atau klik 2x membuka/menutup
           const now = Date.now();
           const double = lastClick.folder === folder && now - lastClick.time < 400;
-          const chevron = e.target.className === "chev";
+          const chevron = Boolean(e.target.closest(".chev"));
           lastClick = double || chevron ? { folder: "", time: 0 } : { folder, time: now };
           if (chevron || double) {
             if (expanded.has(folder)) expanded.delete(folder);
             else expanded.add(folder);
           }
-          if (!chevron) selectedFolder = folder;
+          if (!chevron) {
+            if(!double && selectedFolder!==folder)expanded.add(folder);
+            selectedFolder=folder;
+          }
           renderSidebarAndGrid();
         });
       if (selectedFolder === folder) row.className += " active";
@@ -360,6 +371,7 @@ function renderTree(q, collection=allPresets) {
     });
   };
   walk("", 0);
+  folderNavEl.scrollTop=previousScroll;
 }
 
 function decorateFolder(btn, id) {

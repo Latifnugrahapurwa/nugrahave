@@ -1,5 +1,5 @@
 function rgbToHex(r, g, b) {
-  const toHex = (n) => Math.max(0, Math.min(255, Number(n) || 0)).toString(16).padStart(2, "0");
+  const toHex = (n) => Math.max(0, Math.min(255, Math.round(Number(n) || 0))).toString(16).padStart(2, "0");
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
@@ -350,16 +350,19 @@ function renderEffectsData(res) {
     if (!visibleProps.length) return;
 
     const card = document.createElement("div");
-    const isOpen = openComponents.has(comp.displayName);
+    const key=String(comp.index)+"::"+comp.displayName;
+    const isOpen=openComponents.has(key) || (comp.isGraphicComp && !openComponents.has("closed:"+key));
     card.className = "comp-card" + (isOpen ? " open" : "");
 
     const summary = document.createElement("button");
     summary.className = "comp-summary";
+    summary.setAttribute("aria-expanded",String(isOpen));
     summary.innerHTML = `<span><span class="comp-chevron">${isOpen ? "▾" : "▸"}</span>${esc(comp.displayName)}</span><span class="muted">${visibleProps.length}</span>`;
     summary.addEventListener("click", () => {
       const nextOpen = !card.classList.contains("open");
-      if (nextOpen) openComponents.add(comp.displayName);
-      else openComponents.delete(comp.displayName);
+      if(nextOpen){openComponents.add(key);openComponents.delete("closed:"+key);}
+      else {openComponents.delete(key);openComponents.add("closed:"+key);}
+      summary.setAttribute("aria-expanded",String(nextOpen));
       card.classList.toggle("open", nextOpen);
       summary.querySelector(".comp-chevron").textContent = nextOpen ? "▾" : "▸";
     });
@@ -411,6 +414,7 @@ function renderEffectsData(res) {
 
 // Jangan gambar ulang selagi pengguna menekan mouse atau sedang mengisi kontrol
 let editorPressed = false;
+if(window.addEventListener)window.addEventListener("blur",()=>{editorPressed=false;});
 const editorRoot = document.getElementById("effectsContainer");
 editorRoot.addEventListener("mousedown", () => { editorPressed = true; }, true);
 document.addEventListener("visibilitychange", () => { editorPressed = false; });
@@ -433,10 +437,11 @@ async function syncSelectedClipEffects(force = false) {
     // Bandingkan seluruh nilai, sehingga perubahan dari Effect Controls ikut terbaca
     const snapshot = JSON.stringify(res);
     if (!force && (snapshot === lastSignature || isEditing())) return;
-    lastSignature = snapshot;
+    if(!res || res.raw!==undefined){setStatus("Premiere belum merespons. Klik Sync untuk mencoba lagi.");return;}
     const scroller = editorRoot.scrollHeight > editorRoot.clientHeight ? editorRoot : editorRoot.parentElement;
     const top = scroller.scrollTop;
     renderEffectsData(res);
+    lastSignature=snapshot;
     scroller.scrollTop = top;
   } finally {
     isSyncing = false;

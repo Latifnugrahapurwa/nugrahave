@@ -34,7 +34,7 @@ function metrics() {
 }
 
 function drawGrid(force = false) {
-  if (cursorJob && cursorJob.phase==="drag") { cursorJob.redraw=true; return; }
+  if (cursorJob && ["arming","ready","drag"].includes(cursorJob.phase)) { cursorJob.redraw=true; return; }
   if (!presetListEl.clientWidth) { lastWindow = ""; return; }
   const {cols, step} = metrics();
   const rows = Math.ceil(gridItems.length / cols);
@@ -55,7 +55,7 @@ function drawGrid(force = false) {
   };
   style.gridAutoRows = "max-content";
   presetListEl.innerHTML = "";
-  if (!rows) presetListEl.textContent = "Preset tidak ditemukan. Gunakan + Import Folder.";
+  if (!rows) presetListEl.textContent = allPresets.length?"Tidak ada preset yang cocok.":"Gunakan + Folder untuk menambahkan preset.";
   spacer(start);
   cardById.clear();
   gridItems.slice(start * cols, end * cols).forEach(preset => {
@@ -70,7 +70,7 @@ function drawGrid(force = false) {
 
 
     card.addEventListener("dblclick", e=>{
-      if(!cursorJob && !e.target.closest("button") && Date.now()>(card.suppressAddUntil||0)) applyNow();
+      if(!e.target.closest("button") && Date.now()>(card.suppressAddUntil||0)) applyNow();
     });
 
     const previewBox = document.createElement("div");
@@ -104,9 +104,12 @@ function drawGrid(force = false) {
     addBtn.disabled = !fs.existsSync(preset.assetPath);
     addBtn.textContent = preset.type === "mogrt" ? "+" : "+ Bin";
     addBtn.title = preset.type === "mogrt" ? "Pasang di playhead" : "Impor ke bin";
+    addBtn.draggable=false;
+    addBtn.addEventListener("mousedown", e=>e.stopPropagation());
+    addBtn.addEventListener("dragstart", e=>{e.preventDefault();e.stopPropagation();});
     addBtn.addEventListener("dblclick", e => e.stopPropagation());
     addBtn.addEventListener("click", (e) => {
-      if (e.detail > 1 || Date.now()<(card.suppressAddUntil||0)) return;
+      if (e.detail > 1) return;
       e.stopPropagation();
       applyNow();
     });
@@ -148,9 +151,10 @@ presetListEl.addEventListener("scroll", () => drawGrid());
 
 async function importFolder() {
   const picked = await pickFolderNativeExplorer();
-  if (!picked || !picked.ok) return setStatus(picked && picked.cancelled ? "Impor dibatalkan." : "Gagal memilih folder.");
+  if (!picked || !picked.ok) return setStatus(picked && picked.cancelled ? "Impor dibatalkan." : (picked && picked.error || "Gagal memilih folder."));
   const files = [];
   await walkDirRecursive(picked.path, picked.name || path.basename(picked.path), files);
+  if(!files.length)return setStatus("Tidak ada MOGRT, MP4 atau MOV di folder ini.");
   const data = readUserData(), created = [];
   let added = 0;
   try {
@@ -189,8 +193,9 @@ async function importFolder() {
     for (const file of created) try { await io.unlink(file); } catch (_) {}
     throw e;
   }
-  selectedFolder = "ALL";
+  selectedFolder = files[0].folderName.split("/")[0];
   focusFolder = "";
+  toggleFolders(false);
   searchInputEl.value = ""; el("collection").value="all";
   loadPresets();
   setStatus(added + " diimpor, " + (files.length-added) + " duplikat.");

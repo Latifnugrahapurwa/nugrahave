@@ -31,6 +31,16 @@ async function check(){
     renderSidebarAndGrid();
     if(document.querySelector("#timelineDrop"))throw Error("Unexpected drop zone");
     fits(".topbar");fits(".pane-header");fits("#presetList");
+    toggleFolders(false);
+    document.querySelector('#folderNav [title="Demo"]').click();
+    if(selectedFolder!=="Demo" || !document.querySelector('#folderNav [title="Title 0"]'))throw Error("Folder selection");
+    document.querySelector(".nav-more").click();
+    fits(".ctx-menu");closeMenu();
+    const add=document.querySelector(".add-overlay button"),original=applyPreset;
+    let clicked=0;
+    applyPreset=()=>clicked++;add.disabled=false;add.click();applyPreset=original;
+    if(clicked!==1)throw Error("Add button");
+    toggleFolders(innerWidth<=400);
     revealCard("99"); if(!cardById.has("99"))throw Error("Last card missing");
     document.querySelector("#tabEffects").click();
     await syncSelectedClipEffects(true);await Promise.resolve();
