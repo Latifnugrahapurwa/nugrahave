@@ -2,10 +2,10 @@
 [Setup]
 ; Development installer only. Enable debug manually or use the signed ZXP.
 AppName=Nugrahave Premiere Extension
-AppVersion=14.0.1
+AppVersion=14.1.0
 DefaultDirName={userappdata}\Adobe\CEP\extensions\Nugrahave
 DisableProgramGroupPage=yes
-OutputBaseFilename=Nugrahave-Setup-v14.0.1
+OutputBaseFilename=Nugrahave-Setup-v14.1.0
 WizardStyle=modern
 CloseApplications=no
 Compression=lzma

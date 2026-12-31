@@ -12,7 +12,7 @@ jobs:
           node-version: 22
       - run: |
           for file in client/*.js host/index.jsx; do node --check < "$file"; done
-          node --test tests/regression.test.js
+          node --test tests/regression.test.js tests/cursor.test.js
   layout:
     runs-on: ubuntu-latest
     steps:
@@ -37,5 +37,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Nugrahave-v14-Windows-development
-          path: Output/Nugrahave-Setup-v14.0.1.exe
+          path: Output/Nugrahave-Setup-v14.1.0.exe
           if-no-files-found: error

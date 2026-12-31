@@ -104,6 +104,15 @@ function drawGrid(force = false) {
       e.stopPropagation();
       applyNow();
     });
+    if (preset.type === "mogrt" && !addBtn.disabled) {
+      const direct = document.createElement("button");
+      direct.textContent = "Seret";
+      direct.title = "Siapkan drag ke track kosong di Timeline";
+      direct.draggable = false;
+      direct.addEventListener("dblclick", e=>e.stopPropagation());
+      direct.addEventListener("click",e=>{e.stopPropagation();armCursor(preset);});
+      overlay.appendChild(direct);
+    }
     overlay.appendChild(addBtn);
     previewBox.appendChild(overlay);
 

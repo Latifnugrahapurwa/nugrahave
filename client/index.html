@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nugrahave 14.0.1</title>
+  <title>Nugrahave 14.1.0</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -76,6 +76,14 @@
     </div>
     <div id="workArea"></div>
   </section>
+  <section id="cursorBox" hidden aria-label="Drag MOGRT langsung">
+    <div class="cursorCard">
+      <strong>Timeline · MOGRT</strong>
+      <p id="cursorNote" role="status"></p>
+      <div id="cursorGrip" hidden draggable="false"></div>
+      <button class="btn" id="cursorStop">Batal</button>
+    </div>
+  </section>
   <footer id="statusBar" role="status" aria-live="polite" class="statusbar">Siap.</footer>
 
   <script src="./CSInterface.js"></script>
@@ -87,6 +95,7 @@
   <script src="./editor.js"></script>
   <script src="./aerender.js"></script>
   <script src="./studio.js"></script>
+  <script src="./cursor.js"></script>
   <script src="./main.js"></script>
   <script src="./scrub.js"></script>
   <script src="./history.js"></script>

@@ -241,3 +241,12 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
   .folder-nav { min-height:54px; }
   .preview-pane { min-height:0; }
 }
+.add-overlay { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px; max-width:calc(100% - 8px); z-index:4; }
+.add-overlay button { padding:4px 6px; }
+.add-overlay button:not(:last-child) { background:#25475e; color:#c8edff; }
+#cursorBox { position:fixed; top:0;left:0;right:0;bottom:0; z-index:100; background:rgba(11,13,16,.94); display:flex; padding:12px; overflow:auto; }
+#cursorBox[hidden],#cursorGrip[hidden] { display:none; }
+.cursorCard { margin:auto; width:100%; max-width:410px; min-width:0; padding:14px; background:#22272e; border:1px solid #3a4651; border-radius:8px; font-size:13px; overflow-wrap:anywhere; }
+#cursorNote { color:#c1d4e7; font-size:12px; line-height:1.5; }
+#cursorGrip { cursor:grab; user-select:none; -webkit-user-drag:element; padding:18px 10px; border:1px dashed #65bdee; color:#d5f3ff; background:#173c58; text-align:center; font-weight:600; margin-bottom:12px; border-radius:6px; }
+#cursorGrip:active { cursor:grabbing; }

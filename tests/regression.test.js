@@ -72,7 +72,7 @@ function panel(t) {
     scrollTop:0,classList:{add(){},remove(){},contains(){return false;},toggle(){}},
     addEventListener(){},insertBefore(){},appendChild(){},insertAdjacentHTML(){},parentNode:{insertBefore(){}}});
   const context=vm.createContext({
-    setInterval(){},setTimeout(){},process,Buffer,require,console,
+    setInterval(){},setTimeout(){},clearTimeout(){},process,Buffer,require,console,
     window:{confirm:()=>true},document:{getElementById:id=>elements[id] ||= elem(),
       querySelectorAll:()=>[],createElement:elem,addEventListener(){}},
     ResizeObserver:class{observe(){}},SystemPath:{},
@@ -361,4 +361,35 @@ test("filtered tree and grid agree, narrow panel and grid remain bounded",t=>{
     run("presetListEl.clientWidth="+width+";drawGrid(true);revealCard(47)");
     assert.ok(run("cardById.has(47) && metrics().cols>0"));
   }
+});
+
+test("cursor grip cannot send a file until host confirms, and never sends the template",async t=>{
+  const run=dragFixture(t);
+  run(`const commands=[];
+    cursorImage=()=>"/cache/NV_Cursor.png";
+    evalHost=async s=>{commands.push(s);return {ok:true,lanes:"V3",name:"Main",placed:s.includes("finish"),seconds:8,video:3}};
+    cursorStart(dragEvent)`);
+  assert.equal(run("Object.keys(payloads).length"),0);
+  await run("armCursor(graphic)");
+  assert.equal(run("cursorJob.phase"),"ready");
+  run("cursorStart(dragEvent)");
+  assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),"/cache/NV_Cursor.png");
+  assert.equal(run("cursorJob.phase"),"drag");
+  await run("settleCursor(cursorJob,true)");
+  assert.ok(run("!applying && !cursorJob && cursorUI.box.hidden"));
+  assert.equal(run("usageOf(graphic).count"),1);
+});
+test("failed lock check, expired arm and modifier drag never release a file",async t=>{
+  const run=dragFixture(t);
+  run('cursorImage=()=>"/cache/NV_Cursor.png";evalHost=async()=>({ok:false,error:"Lock failed"})');
+  await run("armCursor(graphic)");
+  run("cursorStart(dragEvent)");
+  assert.ok(run("!applying && !cursorJob"));
+  run('evalHost=async()=>({ok:true,lanes:"V3",name:"Main"})');
+  await run("armCursor(graphic)");
+  await run('cursorJob.until=0;cursorStart(dragEvent);Promise.resolve()');
+  await run("armCursor(graphic)");
+  await run('dragEvent.shiftKey=true;cursorStart(dragEvent);Promise.resolve()');
+  assert.equal(run("Object.keys(payloads).length"),0);
+  assert.ok(run("!cursorJob && !applying"));
 });
