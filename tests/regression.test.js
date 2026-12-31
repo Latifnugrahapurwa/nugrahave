@@ -313,17 +313,15 @@ function dragFixture(t) {
     const scripts=[];evalHost=async script=>{scripts.push(script);return {ok:true,time:1,video:1,audio:1,token:"T",message:"ok"}}`);
   return run;
 }
-test("native video drag disabled on startup and only exports the requested media",t=>{
+test("native video drag works without activation and only exports requested media",t=>{
   const run=dragFixture(t);
   run("startDrag(dragEvent,video)");
-  assert.equal(run("Object.keys(payloads).length"),0);
-  run("nativeToggle.checked=true;startDrag(dragEvent,video)");
   assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),run("video.assetPath"));
   run("resetDrag()");assert.equal(run("scripts.length"),0);
 });
 test("MOGRT never uses unguarded video drag or an internal drop zone",t=>{
   const run=dragFixture(t);
-  run("nativeToggle.checked=true;startDrag(dragEvent,graphic)");
+  run("startDrag(dragEvent,graphic)");
   assert.ok(run("dragEvent.cancelled && Object.keys(payloads).length===0"));
   assert.doesNotMatch(read("client/index.html"),/timelineDrop|Seret MOGRT ke sini/);
   assert.doesNotMatch(read("client/dragdrop.js"),/dropGraphic|application\/x-nugrahave-id/);
@@ -357,7 +355,7 @@ function mapped(t){
   run(`const map={points:[{x:200,frame:0},{x:800,frame:300}],edges:[900,875,820],unit:8467200000,key:"seq",count:2};
     const info={ok:true,frames:30,unit:map.unit,count:2,video:[{spans:[[0,100],[130,200]]},{spans:[]}],sound:false};
     const calls=[],writes=[],card={isConnected:true,classList:{add(){},remove(){}},addEventListener(){}};
-    markMap(map);overlay={proc:{stdin:{write:s=>writes.push(s)}}};
+    timelineMap=map;overlayReady=async()=>{};overlay={proc:{stdin:{write:s=>writes.push(s)}}};
     mogrtInfo=()=>({drop:{duration:1,audio:false}});
     cursorCall=async req=>{calls.push(req);return req.action==="arm"?info:{placed:true,video:1,frame:req.frame}};
     const press={button:0,detail:1,target:{closest:()=>null}}`);
@@ -392,4 +390,37 @@ test("missing and inconsistent metadata do not enable drag",t=>{
   assert.equal(run("mogrtInfo(graphic.assetPath).drop.audio"),false);
   assert.equal(run("infoCache.clear();defs.id={...src,hasaudio:true};mogrtInfo(graphic.assetPath).drop"),undefined);
   assert.equal(run("infoCache.clear();defs={en:{duration:src.duration}};mogrtInfo(graphic.assetPath).drop"),undefined);
+});
+test("Browse no longer exposes setup or drag switches",()=>{
+  assert.doesNotMatch(read("client/index.html"),/mapTimeline|nativeVideo|Kalibrasi|nativeSwitch/);
+  assert.doesNotMatch(read("client/TimelineOverlay.cs"),/RowClick|FinishRows|shield/);
+});
+test("auto reader uses the ruler, playhead and video divider with no manual points",()=>{
+  const detect=new Function(read("client/timeline.js")+";return detectTimeline")();
+  const w=900,h=220,d=Buffer.alloc(w*h,30),set=(x,y,p)=>{d[y*w+x]=p;};
+  const glyph=(x,y,width,rows)=>rows.forEach((r,j)=>{
+    for(let i=0;i<width;i++)if(r&(1<<(width-1-i)))set(x+i,y+j,180);
+  });
+  const zero=[14,27,17,17,17,17,27,14],five=[15,24,24,30,3,1,19,30];
+  const one=[12,28,4,4,4,4,4,31],two=[30,3,1,2,4,8,16,31];
+  for(let n=0;n<6;n++){
+    const x=250+n*100;
+    for(let j=0;j<11;j++)set(x,30+j,135);
+    const digits=[zero,zero,[zero,one,two][Math.floor(n/2)],n%2?five:zero,zero,zero];
+    [-11,-5,4,10,19,25].forEach((dx,i)=>glyph(x+dx,19,5,digits[i]));
+  }
+  for(let y=30;y<39;y++)for(let x=470;x<=480;x++)set(x,y,255);
+  for(let y=39;y<180;y++)set(475,y,250);
+  for(let i=0;i<3;i++){
+    glyph(62,146-i*17,7,[99,34,34,54,20,28,28,8]);
+    glyph(69,146-i*17,5,i?two:[0,12,12,4,4,4,4,14]);
+  }
+  for(let y=159;y<162;y++)for(let x=0;x<210;x++)set(x,y,49);
+  const info={head:675,unit:4233600000,count:3};
+  const result=detect(d,w,h,0,0,info);
+  assert.deepEqual(result.edges,[159,142,125,108]);
+  assert.equal(result.points[0].frame,0);assert.equal(result.points[1].frame,1500);
+  assert.equal(detect(d,w,h,0,0,{...info,head:55}),null);
+  d.fill(30,159*w,162*w);
+  assert.equal(detect(d,w,h,0,0,info),null);
 });

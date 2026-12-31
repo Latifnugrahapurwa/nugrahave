@@ -398,10 +398,10 @@
       if(!seq)throw Error("Aktifkan Timeline.");
       var unit=Number(seq.timebase),key=scope(seq);
       if(!(unit>0 && unit<=254016000000 && unit===Math.floor(unit)))throw Error("Timebase tidak valid.");
-      var data={ok:true,key:key,unit:unit,head:frameOf(seq.getPlayerPosition(),unit,false),count:seq.videoTracks.numTracks};
+      var data={ok:true,key:key,unit:unit,head:frameOf(seq.getPlayerPosition(),unit,false),zero:seq.zeroPoint?frameOf({ticks:seq.zeroPoint},unit,false):0,count:seq.videoTracks.numTracks};
       if(req.action==="read")return toJson(data);
       if($.global.nugrahaveGuard)throw Error("Tutup sesi lama dan mulai ulang Premiere.");
-      if(req.key!==key || req.unit!==unit)throw Error("Sequence berubah. Kalibrasi ulang.");
+      if(req.action!=="arm" && (req.key!==key || req.unit!==unit))throw Error("Sequence berubah. Kalibrasi ulang.");
       if(req.action==="arm"){
         pendingDrop=null;
         var len=Math.ceil(req.duration*254016000000/unit);
@@ -417,7 +417,7 @@
       if(req.action!=="drop" || !job || job.id!==req.id)throw Error("Drag tidak aktif.");
       pendingDrop=null;
       var old=job.data,x=req.frame,y=x+old.frames,v=req.v,a=req.a;
-      if(old.key!==key || old.unit!==unit || job.stamp!==stamp(job.asset) ||
+      if(old.key!==key || old.unit!==unit || old.head!==data.head || old.zero!==data.zero || job.stamp!==stamp(job.asset) ||
          !(x>=0 && x===Math.floor(x) && y<=2147483647) || !(v>=0 && v===Math.floor(v)) ||
          !(a>=0 && a===Math.floor(a)) || (!old.sound && a!==0))throw Error("Target atau aset berubah.");
       var video=timelineTracks(seq.videoTracks,unit),audio=old.sound?timelineTracks(seq.audioTracks,unit):[];

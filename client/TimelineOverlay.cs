@@ -21,9 +21,8 @@ public static class TimelineOverlay {
         }
     }
     sealed class Surface : Form {
-        readonly bool capture;
-        public Surface(bool input) {
-            capture=input; FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false;
+        public Surface() {
+            FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false;
             TopMost=true; AutoScaleMode=AutoScaleMode.None; DoubleBuffered=true;
             ForeColor=Color.White; Font=new Font("Segoe UI",9,FontStyle.Bold);
         }
@@ -34,11 +33,11 @@ public static class TimelineOverlay {
         protected override bool ShowWithoutActivation { get {return true;} }
         protected override CreateParams CreateParams {
             get { var p=base.CreateParams; p.ExStyle|=0x08000080;
-                  if(!capture)p.ExStyle|=0x80020; return p; }
+                  p.ExStyle|=0x80020; return p; }
         }
         protected override void OnPaint(PaintEventArgs e) {
             base.OnPaint(e);
-            if(!capture){
+            {
                 e.Graphics.DrawRectangle(Pens.White,0,0,Width-1,Height-1);
                 TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,ForeColor,
                     TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.SingleLine);
@@ -48,62 +47,83 @@ public static class TimelineOverlay {
             Bounds=bounds; BackColor=color; Text=title; if(!Visible)Show(); Invalidate();
         }
     }
-    static Surface tip,bar,shield;
+    [StructLayout(LayoutKind.Sequential)]
+    struct Box { public int Left,Top,Right,Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Box rect);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    static Surface tip,bar;
     static readonly Queue<string> messages=new Queue<string>();
-    static int mode,left,right,top,count,lastY,deadline;
-    static bool pressed;
-    static Point previous,first;
-    static Bitmap ruler;
+    static int mode,deadline;
+    static Point previous,origin;
+    static Rectangle area,check;
+    static Bitmap sample;
     static string token;
     static void Send(string line) { Console.WriteLine(line);Console.Out.Flush(); }
-    static void HideAll(){tip.Hide();bar.Hide();shield.Hide();mode=0;}
+    static void HideAll(){
+        tip.Hide();bar.Hide();mode=0;check=Rectangle.Empty;
+        if(sample!=null){sample.Dispose();sample=null;}
+    }
     static void Abort(string reason){HideAll();Send(token+" cancel "+reason);}
     static void Caption(Point p,string text,Color bg) {
-        var area=Screen.FromPoint(p).Bounds;int w=Math.Min(area.Width,440);
-        int x=Math.Max(area.Left,Math.Min(p.X+12,area.Right-w));
-        tip.Draw(new Rectangle(x,p.Y-area.Top>55?p.Y-50:p.Y+30,w,26),bg,text);
+        var screen=Screen.FromPoint(p).Bounds;int w=Math.Min(screen.Width,440);
+        int x=Math.Max(screen.Left,Math.Min(p.X+12,screen.Right-w));
+        tip.Draw(new Rectangle(x,p.Y-screen.Top>55?p.Y-50:p.Y+30,w,26),bg,text);
     }
-    // Compare the ruler locally. No screenshot is saved or transmitted.
-    static Bitmap Sample() {
-        var b=new Bitmap(right-left+1,28);
-        using(Graphics g=Graphics.FromImage(b))g.CopyFromScreen(left,top-17,0,0,b.Size);
+    static Bitmap Grab(Rectangle r){
+        var b=new Bitmap(r.Width,r.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using(Graphics g=Graphics.FromImage(b))g.CopyFromScreen(r.Location,Point.Empty,b.Size);
         return b;
     }
-    static bool SameView() {
-        if(ruler==null)return false;
-        using(Bitmap b=Sample()){
-            int dif=0;
-            for(int x=0;x<b.Width;x+=2)for(int y=0;y<b.Height;y+=2){
-                Color a=b.GetPixel(x,y),c=ruler.GetPixel(x,y);
-                if(Math.Abs(a.R-c.R)+Math.Abs(a.G-c.G)+Math.Abs(a.B-c.B)>110)dif++;
+    // One local, reduced colour sample per genuine drag. Never written to disk.
+    static void Locate(){
+        IntPtr handle=GetForegroundWindow();
+        Box b;
+        if(!GetWindowRect(handle,out b)){Abort("view");return;}
+        area=Rectangle.Intersect(Screen.FromPoint(Cursor.Position).Bounds,Rectangle.FromLTRB(b.Left,b.Top,b.Right,b.Bottom));
+        if(area.Width<400 || area.Height<120 || area.Width*area.Height>18000000){Abort("view");return;}
+        sample=Grab(area);
+        var bmp=sample.LockBits(new Rectangle(0,0,area.Width,area.Height),System.Drawing.Imaging.ImageLockMode.ReadOnly,sample.PixelFormat);
+        byte[] pixels=new byte[area.Width*area.Height],row=new byte[area.Width*4];
+        try{
+            for(int y=0;y<area.Height;y++){
+                Marshal.Copy(IntPtr.Add(bmp.Scan0,bmp.Stride*y),row,0,row.Length);
+                for(int x=0;x<area.Width;x++){
+                    int blue=row[4*x],green=row[4*x+1],red=row[4*x+2];
+                    pixels[y*area.Width+x]=(byte)(blue>210 && blue-red>105 && green>115 && green<190 ? 255 :
+                        blue-red>34 && green>110 && blue>145 ? 250 : Math.Min(249,red));
+                }
             }
-            return dif<Math.Max(45,b.Width/6);
-        }
+        }finally{sample.UnlockBits(bmp);}
+        int dpi=96;
+        try{dpi=(int)GetDpiForWindow(handle);}catch(EntryPointNotFoundException){}
+        if(!Down(1) || !Premiere()){Abort("cancel");return;}
+        Send(token+" screen "+area.Width+" "+area.Height+" "+area.Left+" "+area.Top+" "+dpi+" "+Convert.ToBase64String(pixels));
     }
-    static void Command(string line) {
+    static bool SameView(){
+        if(sample==null || check.IsEmpty || !area.Contains(check))return false;
+        using(Bitmap now=Grab(check)){
+            for(int y=0;y<check.Height;y+=2)for(int x=0;x<check.Width;x+=2){
+                if(y>46 && x>80)break;
+                Color a=sample.GetPixel(check.X-area.X+x,check.Y-area.Y+y),c=now.GetPixel(x,y);
+                if(Math.Abs(a.R-c.R)+Math.Abs(a.G-c.G)+Math.Abs(a.B-c.B)>75)return false;
+            }
+        }
+        return true;
+    }
+    static void Command(string line){
         string[] w=line.Split(' ');
         if(w[0]=="exit"){HideAll();Application.ExitThread();return;}
         if(w[0]=="start"){
-            HideAll(); token=w[1];deadline=Environment.TickCount+90000;
-            if(!Premiere()){Abort("focus");return;}
-            if(w[2]=="drag"){
-                if(!Down(1)){Abort("cancel");return;}
-                if(!SameView()){Abort("view");return;}
-                mode=4; previous=Cursor.Position;Send(token+" start "+previous.X+" "+previous.Y);
-            }else{mode=1;pressed=false; count=int.Parse(w[3]);}
-            return;
+            HideAll();token=w[1];deadline=Environment.TickCount+90000;
+            if(!Premiere() || !Down(1)){Abort("cancel");return;}
+            mode=1;previous=origin=Cursor.Position;return;
         }
         if(w[0]!=token)return;
         if(w[1]=="stop"){HideAll();return;}
-        if(w[1]=="next"){
-            mode=2;pressed=false;return;
+        if(w[1]=="bounds" && mode==2){
+            check=Rectangle.FromLTRB(int.Parse(w[2]),int.Parse(w[3]),int.Parse(w[4]),int.Parse(w[5]));
         }
-        if(w[1]=="rows"){
-            mode=3;lastY=int.MaxValue;
-            var area=Screen.FromPoint(first).Bounds;
-            shield.Draw(area,Color.Black,"");return;
-        }
-        if(w[1]=="paint" && mode==4){
+        if(w[1]=="paint" && mode==2){
             if(w.Length<8){tip.Hide();bar.Hide();return;}
             int x=int.Parse(w[2]),y=int.Parse(w[3]),width=int.Parse(w[4]),h=int.Parse(w[5]);
             Color bg=w[6]=="1"?Color.FromArgb(0,129,101):Color.FromArgb(189,40,59);
@@ -112,18 +132,6 @@ public static class TimelineOverlay {
             bar.Update();tip.Update();Send(token+" painted "+w[7]);
         }
     }
-    static void RowClick(object sender,MouseEventArgs e){
-        if(mode!=3)return;
-        Point p=shield.PointToScreen(e.Location);
-        if(e.Button==MouseButtons.Right && edges.Count>=2){FinishRows();return;}
-        if(e.Button!=MouseButtons.Left || p.Y<=top || lastY-p.Y<7)return;
-        lastY=p.Y;edges.Add(p.Y);
-        if(edges.Count==count+1)FinishRows();
-    }
-    static List<int> edges=new List<int>();
-    static void FinishRows(){
-        HideAll();mode=5;deadline=Environment.TickCount+180;
-    }
     static void Poll(){
         while(true){
             string cmd;
@@ -131,50 +139,25 @@ public static class TimelineOverlay {
             Command(cmd);
         }
         if(mode==0)return;
-        if(mode==5){
-            if(Environment.TickCount-deadline>=0){
-                if(ruler!=null)ruler.Dispose();ruler=Sample();
-                mode=0;Send(token+" rows "+string.Join(" ",edges.ToArray()));
-            }
-            return;
-        }
-        if(Down(27)||Environment.TickCount-deadline>=0||!Premiere()){Abort("cancel");return;}
+        if(Down(27)||Down(2)||Down(16)||Down(17)||Down(18)||Environment.TickCount-deadline>=0||!Premiere()){Abort("cancel");return;}
         Point p=Cursor.Position;
-        if(mode==4){
-            if(Down(2)||Down(16)||Down(17)||Down(18)){Abort("cancel");return;}
-            if(!Down(1)){
-                HideAll();
-                Thread.Sleep(40);
-                if(!Premiere() || !SameView()){Abort("view");return;}
-                Send(token+" up "+p.X+" "+p.Y);
-            }else if(p!=previous){previous=p;Send(token+" move "+p.X+" "+p.Y);}
-            return;
+        if(!Down(1)){
+            if(mode!=2 || !tip.Visible){Abort("cancel");return;}
+            tip.Hide();bar.Hide();Thread.Sleep(50);
+            if(!Premiere() || !SameView()){Abort("view");return;}
+            HideAll();Send(token+" up "+p.X+" "+p.Y);return;
         }
-        if(mode==6)return;
-        string hint;
-        if(mode==3){
-            hint=edges.Count==0?"Klik batas bawah V1":"Klik batas atas V"+edges.Count+(edges.Count>1?"   |   Klik kanan selesai":"");
-            if(p.Y>top && p.Y<lastY)bar.Draw(new Rectangle(left,p.Y,right-left,2),Color.DeepSkyBlue,"");
-        }else{
-            hint=mode==1?"1/3   Klik ruler waktu di sisi kiri Timeline":"2/3   Klik ruler jauh di kanan pada tinggi yang sama";
-            if(Down(1))pressed=true;
-            if(pressed && !Down(1)){
-                if(mode==1){left=p.X;top=p.Y;first=p;edges.Clear();}
-                else{
-                    if(p.X-left<140||Math.Abs(p.Y-top)>12||Screen.FromPoint(p).DeviceName!=Screen.FromPoint(first).DeviceName){Abort("ruler");return;}
-                    right=p.X;
-                }
-                tip.Hide();mode=6;Send(token+" ruler "+p.X);return;
-            }
-        }
-        Caption(p,hint,Color.FromArgb(22,65,111));
+        if(mode==1){
+            if(Math.Abs(p.X-origin.X)+Math.Abs(p.Y-origin.Y)<4)return;
+            mode=2;Locate();
+            if(mode!=2)return;
+            previous=Cursor.Position;Send(token+" start "+previous.X+" "+previous.Y);
+        }else if(p!=previous){previous=p;Send(token+" move "+p.X+" "+p.Y);}
     }
     public static void Run(){
         try{SetThreadDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){}
-        tip=new Surface(false);tip.Opacity=.98;
-        bar=new Surface(false);bar.Opacity=.74;
-        shield=new Surface(true);shield.Opacity=.10;shield.Cursor=Cursors.Cross;
-        shield.MouseDown+=RowClick;
+        tip=new Surface();tip.Opacity=.98;
+        bar=new Surface();bar.Opacity=.74;
         Thread input=new Thread(new ThreadStart(delegate(){
             for(;;){string line=Console.ReadLine();lock(messages){messages.Enqueue(line??"exit");}if(line==null)return;}
         }));

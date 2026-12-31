@@ -186,8 +186,6 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 #toolBox button:disabled { opacity:0.55; cursor:wait; }
 
 /* Compact panel and timeline controls */
-.nativeSwitch { display:flex; align-items:center; gap:5px; margin:0 8px 7px; font-size:11px; color:#c2c8cf; }
-.nativeSwitch input { margin:0; accent-color:#db9c45; }
 .card[draggable=true] { cursor:grab; }
 .card[draggable=true]:active { cursor:grabbing; }
 .card-footer .star { flex:0 0 auto; margin-left:auto; }
@@ -215,7 +213,6 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
   .topbar { padding:0 3px; }
   .topbar button { font-size:11px; padding-left:4px; padding-right:4px; }
   .sidebar { min-width:100px; max-width:48%; }
-  .nativeSwitch { font-size:10px; }
   #collection { margin:0 4px 6px; padding:5px 2px; }
   .prop-row:not(.stacked) { grid-template-columns:minmax(0,1fr) auto; gap:3px; }
   .prop-row:not(.stacked) .prop-label { grid-column:1 / -1; }
@@ -280,7 +277,6 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .nav-item:hover .nav-more,.nav-item:focus .nav-more { display:block; }
 .nav-item:hover .nav-count,.nav-item:focus .nav-count { display:none; }
 .nav-count { padding-left:5px; font-variant-numeric:tabular-nums; }
-.nativeSwitch { margin:0; padding:10px; border-top:1px solid var(--line); color:#aab1bb; }
 .preview-pane { background:#151719; }
 .pane-header { justify-content:flex-start; border:none; flex-wrap:nowrap; }
 .pane-title { font-size:12px; color:#e2e7ee; font-weight:600; }
@@ -314,13 +310,10 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
   .library-bar { flex-wrap:wrap; }
   .library-bar .search-wrap { flex-basis:95px; }
   #collection { max-width:24%; }
-  .nativeSwitch { font-size:10px; padding:6px 2px; }
 }
 #sizeInput { -webkit-appearance:none; background:transparent; cursor:pointer; }
 #sizeInput::-webkit-slider-runnable-track { height:3px; background:#505963; border-radius:3px; }
 #sizeInput::-webkit-slider-thumb { -webkit-appearance:none; width:11px; height:11px; margin-top:-4px; background:#80bdff; border-radius:50%; }
 .topbar-actions > button + button { margin-left:5px; }
-#mapTimeline { flex:none; font-size:10px; padding:3px 6px; margin-left:5px; }
-#mapTimeline.mapped { border-color:#327766; color:#92e6c6; }
 .preset-grid .card { -webkit-user-select:none; user-select:none; }
 .preset-grid .card img,.preset-grid .card video { -webkit-user-drag:none; }

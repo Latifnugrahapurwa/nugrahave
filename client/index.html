@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nugrahave 14.4.0</title>
+  <title>Nugrahave 14.4.1</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -38,13 +38,11 @@
       <aside class="sidebar">
         <div class="nav-title">FOLDER</div>
         <nav id="folderNav" class="folder-nav"></nav>
-        <label class="nativeSwitch" title="Khusus MP4/MOV. Premiere dapat menimpa klip di titik lepas."><input type="checkbox" id="nativeVideo"> Seret MP4/MOV</label>
       </aside>
       <main class="preview-pane">
         <div class="pane-header">
           <span id="activeFolderTitle" class="pane-title">Semua preset</span>
           <span id="activeFolderCount" class="pane-count"></span>
-          <button id="mapTimeline" class="btn" title="Petakan posisi waktu dan track Timeline untuk drag MOGRT">Kalibrasi</button>
           <input id="sizeInput" type="range" min="126" max="295" value="148" title="Ukuran pratinjau" aria-label="Ukuran kartu" />
         </div>
         <div id="presetList" class="preset-grid"></div>
@@ -94,6 +92,7 @@
   <script src="./editor.js"></script>
   <script src="./aerender.js"></script>
   <script src="./studio.js"></script>
+  <script src="./timeline.js"></script>
   <script src="./cursor.js"></script>
   <script src="./main.js"></script>
   <script src="./scrub.js"></script>

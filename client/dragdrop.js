@@ -27,18 +27,12 @@ async function applyPreset(preset) {
 }
 
 
-const nativeToggle = document.getElementById("nativeVideo");
-let dragSession = null;
-nativeToggle.checked = false;
-nativeToggle.addEventListener("change", () => {
-  if (nativeToggle.checked && !window.confirm("Seret MP4/MOV langsung ke Premiere untuk sesi ini? Premiere dapat menimpa video dan audio di titik lepas. Gunakan area kosong pada sequence uji.")) nativeToggle.checked = false;
-  drawGrid(true);
-});
+let dragSession=null;
 function resetDrag() { dragSession = null; }
 
 // Only video files use this path. The overlay handles MOGRT without file drag.
 function startDrag(e, preset) {
-  if (!/^(mp4|mov)$/.test(preset.type) || !nativeToggle.checked || applying ||
+  if (!/^(mp4|mov)$/.test(preset.type) || cursorJob || applying ||
       !fs.existsSync(preset.assetPath) || !e.dataTransfer) return e.preventDefault();
   try {
     e.dataTransfer.effectAllowed = "copy";
@@ -50,11 +44,12 @@ function startDrag(e, preset) {
 function attachDrag(card,preset) {
   if(preset.type==="mogrt"){
     card.draggable=false;
+    card.addEventListener("mouseenter",()=>{if(process.platform==="win32")overlayReady().catch(()=>{});});
     card.addEventListener("dragstart",e=>e.preventDefault());
     card.addEventListener("mousedown",e=>pressCard(e,card,preset));
     return;
   }
-  card.draggable=nativeToggle.checked;
+  card.draggable=true;
   card.addEventListener("dragstart",e=>{
     if(e.target.closest("button")) return e.preventDefault();
     startDrag(e,preset);

@@ -62,7 +62,7 @@ function drawGrid(force = false) {
     const card = document.createElement("div");
     card.className = "card";
     card.style.height = step - 10 + "px";
-    card.title = preset.name + " · Klik dua kali untuk impor ke bin";
+    card.title = preset.name + " · Seret video ke area kosong (dapat menimpa klip) · Klik dua kali untuk impor ke bin";
 
     const applyNow = () => applyPreset(preset);
     cardById.set(preset.id, card);
@@ -81,7 +81,7 @@ function drawGrid(force = false) {
       card.draggable = false;
     }
     if (preset.type === "mogrt") {
-      card.title = preset.name+" · Seret ke Timeline setelah kalibrasi · Klik kanan untuk render AE";
+      card.title = preset.name+" · Seret langsung ke Timeline · Klik kanan untuk render AE";
       card.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         renderInBackground([preset]);
