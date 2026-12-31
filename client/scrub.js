@@ -30,6 +30,7 @@
     let moved = false;
 
     const onMove = (ev) => {
+      if (!(ev.buttons & 1)) return onUp();
       if (!moved && Math.abs(ev.clientX - startX) < 3) return;
       moved = true;
       const speed = ev.shiftKey ? 10 : ev.ctrlKey ? 0.1 : 1;
@@ -40,6 +41,8 @@
       sendLive(input, false);
     };
     const onUp = () => {
+      window.removeEventListener("blur", onUp);
+      editorPressed = false;
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
       document.body.classList.remove("scrubbing");
@@ -49,6 +52,7 @@
         input.select();
       }
     };
+    window.addEventListener("blur", onUp);
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
   });

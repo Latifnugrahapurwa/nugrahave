@@ -123,7 +123,9 @@ function safeName(name) {
 function loadPresets() {
   try {
     migrateLegacy();
-    const builtIn = readJsonSafe(builtInManifestPath, { presets: [] }).presets || [];
+    const builtIn = (readJsonSafe(builtInManifestPath, { presets: [] }).presets || []).map(p=>({
+      ...p,assetPath:p.assetPath ? path.resolve(extRoot,p.assetPath) : ""
+    }));
     const data = readUserData();
     labels = data.labels;
     previewLocation = data.previewLocation || "library";
@@ -194,6 +196,7 @@ function cleanupOwned(gone, kept) {
 }
 
 function removeFolder(folder) {
+  if (applying || dragSession) return setStatus("Tunggu pemasangan selesai.");
   if (activeJob) return setStatus(activeJob + " masih berjalan.");
   if (!window.confirm("Hapus " + folder + " dari library beserta salinan MOGRT dan preview? Salinan video tetap disimpan untuk project Premiere.")) return;
   const data = readUserData();
@@ -205,6 +208,7 @@ function removeFolder(folder) {
   writeJsonSafe(userManifestPath, data);
   selectedFolder = "ALL";
   focusFolder = "";
+  forgetPresets(gone);
   try {
     const failed = cleanupOwned(gone, data.presets);
     setStatus(failed ? failed + " file gagal dibersihkan." : "Folder dihapus dari library.");
@@ -294,8 +298,8 @@ function addTreeRow(depth, chevron, icon, name, count, onClick) {
 
 let lastClick = { folder: "", time: 0 };
 
-function renderTree(q) {
-  const visible = allPresets.filter((p) => !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q));
+function renderTree(q, collection=allPresets) {
+  const visible = collection.filter((p) => !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q));
   const folders = new Set();
   visible.forEach((p) => {
     const parts = p.folder.split("/");
@@ -303,7 +307,7 @@ function renderTree(q) {
   });
 
   folderNavEl.innerHTML = "";
-  const all = addTreeRow(0, "", "🗂", "All Presets", allPresets.length, () => {
+  const all = addTreeRow(0, "", "🗂", "All Presets", visible.length, () => {
     selectedFolder = "ALL";
     renderSidebarAndGrid();
   });

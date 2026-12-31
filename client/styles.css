@@ -184,3 +184,60 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 }
 .statusbar { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; height:26px; }
 #toolBox button:disabled { opacity:0.55; cursor:wait; }
+
+/* Compact panel and timeline controls */
+#timelineDrop {
+  flex:0 0 auto; margin:6px 9px 0; padding:7px; text-align:center;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-radius:5px;
+  border:1px dashed #536c83; color:#a7ceef; background:#202a34; font-size:11px;
+}
+#timelineDrop.ready { background:#164779; color:white; border-color:#80c6ff; }
+.nativeSwitch { display:flex; align-items:center; gap:5px; margin:0 8px 7px; font-size:11px; color:#c2c8cf; }
+.nativeSwitch input { margin:0; accent-color:#db9c45; }
+.card[draggable=true] { cursor:grab; }
+.card[draggable=true]:active { cursor:grabbing; }
+.card-footer .star { flex:0 0 auto; margin-left:auto; }
+.card-title,.prop-control > *, .vec-group,.prop-control input[type=range],.blend-select,.mogrt-text-card,.mogrt-font-input { min-width:0; }
+.vec-group,.blend-select { max-width:100%; }
+.vec-group input[type=number] { min-width:0; flex:1 1 60px; }
+.prop-control input[type=number] { max-width:100%; }
+.prop-control input[type=range] { width:0; }
+.prop-row { grid-template-columns:minmax(72px,31%) minmax(0,1fr) auto; }
+.prop-row.stacked { grid-template-columns:minmax(0,1fr) auto; }
+.preview-sprite { top:0; bottom:0; left:0; right:0; }
+.preview-badge { max-width:calc(100% - 8px); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.card:focus-within .add-overlay { opacity:1; }
+.add-overlay button:disabled { background:#494949; cursor:default; }
+.pane-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+.ctx-menu { min-width:0; width:236px; max-width:calc(100vw - 8px); max-height:calc(100vh - 8px); overflow:auto; }
+.label-row,.fx-bar,.toolNav { flex-wrap:wrap; }
+.fx-bar input { flex:1 1 100px; }
+.fx-bar select { min-width:0; max-width:100%; }
+.fx-card { overflow:hidden; overflow-wrap:anywhere; }
+#workArea { min-height:0; }
+#workArea .studioInput { flex-basis:120px; }
+.preset-grid { overflow-y:scroll; }
+@media(max-width:380px) {
+  .topbar { padding:0 3px; }
+  .topbar button { font-size:11px; padding-left:4px; padding-right:4px; }
+  .sidebar { min-width:100px; max-width:48%; }
+  .nativeSwitch { font-size:10px; }
+  #collection { margin:0 4px 6px; padding:5px 2px; }
+  .prop-row:not(.stacked) { grid-template-columns:minmax(0,1fr) auto; gap:3px; }
+  .prop-row:not(.stacked) .prop-label { grid-column:1 / -1; }
+  .adobe-clip-info { max-width:100%; }
+  .pane-header { padding:5px; }
+  #timelineDrop { font-size:10px; white-space:normal; margin:5px 5px 0; }
+  #sizeInput { margin:0; max-width:70px; }
+  .toolNav { padding:6px; }
+  #toolBox .toolNav button { padding:5px; }
+}
+@media(max-width:275px) {
+  .topbar { height:64px; flex-direction:column; justify-content:center; }
+  .tabs { height:28px; }
+  #toolBox { top:64px; }
+  .composer-split { flex-direction:column; }
+  .sidebar { width:100% !important; max-width:100%; resize:none; flex:0 0 148px; }
+  .folder-nav { min-height:54px; }
+  .preview-pane { min-height:0; }
+}

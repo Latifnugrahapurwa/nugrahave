@@ -1,6 +1,5 @@
-// Keep the v13 filename for upgrades. No native file drag or temporary markers.
 let applying = false;
-async function applyPreset(preset) {
+async function applyPreset(preset, forceConfirm = false) {
   if (applying) return;
   applying = true;
   try {
@@ -11,7 +10,7 @@ async function applyPreset(preset) {
     if (mogrt) {
       const plan = await evalHost(`nugrahaveApplyPreset('${escapeJsString(JSON.stringify({...body,preview:true}))}')`);
       if (!plan || !plan.ok) throw Error(plan && plan.error || "Track tidak tersedia.");
-      if (studio.confirm && !window.confirm(preset.name + " · " + plan.time.toFixed(2) + " detik · V" + plan.video + " / A" + plan.audio + " · Pasang?")) return;
+      if ((forceConfirm || studio.confirm) && !window.confirm(preset.name + " · " + plan.time.toFixed(2) + " detik · V" + plan.video + " / A" + plan.audio + " · Pasang?")) return;
       body.token = plan.token;
     }
     const res = await evalHost(`${command}('${escapeJsString(JSON.stringify(body))}')`);
@@ -24,3 +23,66 @@ async function applyPreset(preset) {
     applying = false;
   }
 }
+
+// CEP hands native files to Premiere. No file payload is sent for MOGRT.
+const dropZone = document.getElementById("timelineDrop");
+const nativeToggle = document.getElementById("nativeVideo");
+let dragSession = null;
+nativeToggle.checked = false;
+nativeToggle.addEventListener("change", () => {
+  if (nativeToggle.checked && !window.confirm("Seret MP4/MOV langsung ke Premiere untuk sesi ini? Premiere dapat menimpa video dan audio di titik lepas. Gunakan area kosong pada sequence uji.")) nativeToggle.checked = false;
+  drawGrid(true);
+});
+function resetDrag() {
+  dragSession = null;
+  dropZone.classList.remove("ready");
+  dropZone.textContent = "Seret MOGRT ke sini · Playhead";
+}
+function startDrag(e, preset) {
+  resetDrag();
+  const graphic = preset.type === "mogrt";
+  const video = /^(mp4|mov)$/.test(preset.type) && nativeToggle.checked;
+  if ((!graphic && !video) || applying || !fs.existsSync(preset.assetPath) || !e.dataTransfer) {
+    e.preventDefault();
+    return;
+  }
+  try {
+    e.dataTransfer.effectAllowed = "copy";
+    if (graphic) {
+      e.dataTransfer.setData("application/x-nugrahave-id", String(preset.id));
+      dropZone.classList.add("ready");
+      dropZone.textContent = "Lepas di sini · " + preset.name;
+    } else {
+      e.dataTransfer.setData("com.adobe.cep.dnd.file.0", preset.assetPath);
+      setStatus("Seret video · pilih area kosong di Timeline.");
+    }
+    dragSession = preset;
+  } catch (err) { resetDrag(); e.preventDefault(); setStatus(err.message); }
+}
+function attachDrag(card,preset) {
+  card.draggable = preset.type === "mogrt" || nativeToggle.checked;
+  card.addEventListener("dragstart",e=>{
+    if (e.target.closest && e.target.closest("button")) return e.preventDefault();
+    startDrag(e,preset);
+  });
+  card.addEventListener("dragend",()=>{
+    if (dragSession && dragSession.type !== "mogrt") setStatus("Periksa hasil seret video di Premiere.");
+    resetDrag();
+  });
+}
+dropZone.addEventListener("dragover",e=>{
+  if (!dragSession || dragSession.type !== "mogrt") return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect="copy";
+});
+function dropGraphic(e) {
+  e.preventDefault();
+  const preset=dragSession;
+  resetDrag();
+  if (!preset || preset.type!=="mogrt" || !allPresets.includes(preset) ||
+      !e.dataTransfer || e.dataTransfer.getData("application/x-nugrahave-id")!==String(preset.id)) return;
+  return applyPreset(preset,true);
+}
+dropZone.addEventListener("drop",dropGraphic);
+document.addEventListener("dragend",resetDrag);
+document.addEventListener("drop",e=>{ e.preventDefault(); resetDrag(); });

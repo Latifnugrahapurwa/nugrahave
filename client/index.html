@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nugrahave 14.0</title>
+  <title>Nugrahave 14.0.1</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -29,6 +29,7 @@
           <option value="all">Semua preset</option><option value="star">★ Favorit</option>
           <option value="recent">Terakhir dipakai</option><option value="frequent">Sering dipakai</option>
         </select>
+        <label class="nativeSwitch" title="Eksperimental. Premiere dapat menimpa klip di titik lepas."><input type="checkbox" id="nativeVideo"> Seret video</label>
         <nav id="folderNav" class="folder-nav"></nav>
       </aside>
       <main class="preview-pane">
@@ -38,6 +39,7 @@
           <button id="renderAllBtn" class="btn btn-primary" hidden></button>
           <span id="activeFolderCount" class="pane-count">0 items</span>
         </div>
+        <div id="timelineDrop" title="MOGRT dipasang di playhead setelah konfirmasi">Seret MOGRT ke sini · Playhead</div>
         <div id="presetList" class="preset-grid"></div>
       </main>
     </div>
@@ -74,7 +76,7 @@
     </div>
     <div id="workArea"></div>
   </section>
-  <footer id="statusBar" class="statusbar">Siap.</footer>
+  <footer id="statusBar" role="status" aria-live="polite" class="statusbar">Siap.</footer>
 
   <script src="./CSInterface.js"></script>
   <script src="./core.js"></script>

@@ -279,14 +279,14 @@
       var count = 0;
       for (var s = 0; s < selection.length; s++) {
         for (var t = 0; t < seq.videoTracks.numTracks; t++) {
+          if (seq.videoTracks[t].isLocked() || selection[s].mediaType === "Audio") continue;
           var clips = seq.videoTracks[t].clips;
           for (var c = 0; c < clips.numItems; c++) {
             if (clips[c].nodeId !== selection[s].nodeId) continue;
             var target = findQeClip(qeSeq.getVideoTrackAt(t), clips[c].start.ticks);
             if (!target) continue;
-            if (data.kind === "transition") target.addTransition(fx, data.atStart);
-            else target.addVideoEffect(fx);
-            count++;
+            var response = data.kind === "transition" ? target.addTransition(fx, data.atStart) : target.addVideoEffect(fx);
+            if (response !== false) count++;
           }
         }
       }
@@ -303,6 +303,10 @@
       var track = tracks[t], clear = true;
       for (var i = 0; i < track.clips.numItems; i++) {
         if (!(track.clips[i].end.seconds <= from)) { clear = false; break; }
+      }
+      var transitions = track.transitions;
+      if (transitions) for (var j = 0; j < transitions.numItems; j++) {
+        if (!(transitions[j].end.seconds <= from)) { clear = false; break; }
       }
       if (!clear && above) break;
       if (clear && !track.isLocked() && (!track.isMuted || !track.isMuted())) return t;
@@ -414,6 +418,24 @@
     }
   };
 
+  function lockedItems(seq) {
+    var blocked = {}, sets = [seq.videoTracks, seq.audioTracks];
+    for (var k = 0; k < sets.length; k++) {
+      for (var t = 0; t < sets[k].numTracks; t++) {
+        var track = sets[k][t];
+        if (!track.isLocked()) continue;
+        for (var i = 0; i < track.clips.numItems; i++)
+          blocked["id:" + track.clips[i].nodeId] = true;
+      }
+    }
+    return blocked;
+  }
+
+  function checkWritable(clip, prop, blocked) {
+    if (blocked["id:" + clip.nodeId]) throw Error("Track terkunci.");
+    if (prop.isTimeVarying && prop.isTimeVarying()) throw Error("Parameter memakai keyframe. Edit melalui Premiere.");
+  }
+
   function setProperty(prop, data) {
     try {
       var val = data.value;
@@ -489,6 +511,7 @@
       var clip = seq.getSelection()[0];
       if (!clip || identity(seq, clip) !== data.target) throw Error("Pilihan berubah. Tekan Sync.");
       var prop = clip.components[data.componentIndex].properties[data.propertyIndex];
+      checkWritable(clip, prop, lockedItems(seq));
       var before = readProp(prop, data.kind === "color"), h = history(seq);
       var result = setProperty(prop, data);
       if (!JSON.parse(result).ok) return result;
@@ -535,13 +558,13 @@
             for (var n = 0; n < keys.length; n++) {
               var key = keys[n];
               if (raw[key] instanceof Array && raw[key].length === 1)
-                result.push({key:toJson(prefix.concat(key)), label:label+" / "+key.replace(/EditValue|Value/g,""),
+                result.push({media:String(clip.mediaType),key:toJson(prefix.concat(key)), label:label+" / "+key.replace(/EditValue|Value/g,""),
                   comp:c, prop:i, field:key, value:raw[key][0]});
             }
           } else if (norm.kind === "number" || norm.kind === "boolean" || norm.kind === "point2d" || norm.kind === "color") {
             var saved = readProp(prop, norm.kind === "color");
             if (norm.kind === "color" && !saved.color) continue;
-            result.push({key:toJson(prefix),label:label,comp:c,prop:i,value:saved.color || saved.value,color:!!saved.color});
+            result.push({media:String(clip.mediaType),key:toJson(prefix),label:label,comp:c,prop:i,value:saved.color || saved.value,color:!!saved.color});
           }
         } catch (_) {}
       }
@@ -554,14 +577,16 @@
       var req = JSON.parse(payload), seq = getActiveSequence(), sel = seq && seq.getSelection();
       if (!sel || !sel.length) throw Error("Pilih klip di timeline.");
       if (req.action === "capture") return toJson({ok:true, name:sel[0].name, fields:styleFields(sel[0])});
+      var blocked = lockedItems(seq);
       var wanted = {}, steps = [], targets = [], matched = 0, skipped = 0;
       for (var w = 0; w < req.fields.length; w++) wanted[req.fields[w].key] = req.fields[w];
       for (var s = 0; s < sel.length; s++) {
         var clip = sel[s], target = identity(seq, clip), fields = styleFields(clip), plan = {}, hits = 0;
         targets.push(target);
+        if (blocked["id:" + clip.nodeId]) { skipped += req.fields.length; continue; }
         for (var f = 0; f < fields.length; f++) {
           var field = fields[f], source = wanted[field.key];
-          if (!source || typeof field.value !== typeof source.value) continue;
+          if (!source || (source.media && field.media !== source.media) || typeof field.value !== typeof source.value) continue;
           var id = field.comp + "/" + field.prop;
           var prop = clip.components[field.comp].properties[field.prop];
           if (!plan[id]) {
@@ -638,12 +663,17 @@
       var seq = getActiveSequence(), h = history(seq), redo = direction === "redo";
       var from = redo ? h.redo : h.undo, to = redo ? h.undo : h.redo;
       if (!from.length) throw Error("Riwayat " + direction + " kosong.");
-      var top = from[from.length - 1], clip = findClip(seq, top), steps = [];
+      var blocked = lockedItems(seq);
+      var top = from[from.length - 1], clip, currentTarget = null, steps = [];
       for (var i = from.length - 1; i >= 0; i--) {
         var entry = from[i];
         if (entry !== top && (!top.group || entry.group !== top.group)) break;
-        if (entry.target !== top.target) clip = findClip(seq, entry);
+        if (currentTarget !== entry.target) {
+          clip = findClip(seq, entry);
+          currentTarget = entry.target;
+        }
         var prop = clip.components[entry.comp].properties[entry.prop];
+        checkWritable(clip, prop, blocked);
         var now = readProp(prop, entry.before.color);
         if (!same(now, redo ? entry.before : entry.after)) throw Error("Nilai berubah di luar panel. Riwayat tidak diterapkan.");
         steps.push({prop:prop, now:now, next:redo ? entry.after : entry.before});

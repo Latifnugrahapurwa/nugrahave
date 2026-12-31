@@ -20,9 +20,9 @@ function setup(audio = false) {
       componentIndex:0,propertyIndex:0,kind:"number",value,target,...opts}))).ok,
     history:(direction="undo")=>JSON.parse(api.nugrahaveHistory(direction)).ok};
 }
-test("no drag, temporary project bin deletion or sequence preview entry points",()=>{
+test("no temporary project bin deletion or sequence preview entry points",()=>{
   assert.doesNotMatch(read("host/index.jsx"),/deleteBin|ReplaceMarker|RenderPreview|overwriteClip|addTracks/);
-  assert.doesNotMatch(read("client/dragdrop.js"),/dataTransfer|buildAvi/);
+  assert.doesNotMatch(read("client/dragdrop.js"),/buildAvi|createMarker|replaceMarker/);
 });
 test("reject changed selection and changed component",()=>{
   const h=setup();
@@ -266,4 +266,99 @@ test("cancel after current leaves next jobs runnable",async t=>{
   assert.equal(run("queue.done"),1); assert.equal(run("queue.cancelled"),1);
   await run("renderInBackground([allPresets[1]])");
   assert.equal(run("queue.done"),2); assert.equal(run("activeJob"),"");
+});
+
+test("locked tracks and keyframes block both direct edits and history",()=>{
+  const h=setup();
+  assert.ok(h.set(22));
+  h.seq.videoTracks[0].isLocked=()=>true;
+  assert.equal(h.set(77),false);assert.equal(h.history(),false);
+  h.seq.videoTracks[0].isLocked=()=>false;
+  h.prop.isTimeVarying=()=>true;
+  assert.equal(h.history(),false);assert.equal(h.set(30),false);
+  assert.equal(h.prop.getValue(),22);
+  h.prop.isTimeVarying=()=>false;
+  assert.ok(h.history());assert.equal(h.prop.getValue(),10);
+});
+test("batch rechecks locks, supports old styles, never applies video styles to audio",()=>{
+  const h=styleSetup();
+  const plan=h.preview();
+  h.seq.videoTracks=list(track(h.clip),track(h.other));
+  h.seq.videoTracks[1].isLocked=()=>true;
+  assert.equal(h.apply(plan.token).ok,false);
+  assert.equal(h.preview().matched,1);
+  h.seq.videoTracks[1].isLocked=()=>false;
+  h.other.mediaType="Audio";
+  assert.equal(h.preview().matched,1);
+  h.other.mediaType="Video";
+  delete h.fields[0].media;
+  assert.equal(h.preview().matched,2);
+});
+test("transitions on tracks and muted tracks reject placement",()=>{
+  const h=setup();h.clip.end={seconds:1};
+  const plan=()=>JSON.parse(h.api.nugrahaveApplyPreset('{"assetPath":"demo.mogrt","preview":true}'));
+  h.seq.audioTracks[0].transitions=list({end:{seconds:2}});
+  assert.equal(plan().ok,false);
+  h.seq.audioTracks[0].transitions=list();
+  h.seq.videoTracks[0].isMuted=()=>true; assert.equal(plan().ok,false);
+  h.seq.videoTracks[0].isMuted=()=>false; assert.ok(plan().ok);
+});
+function dragFixture(t) {
+  const {run}=panel(t);
+  run(`const payloads={},dragEvent={preventDefault(){this.cancelled=true},dataTransfer:{
+    setData(k,v){payloads[k]=v},getData(k){return payloads[k]}}};
+    const graphic={id:"g",type:"mogrt",name:"Title",assetPath:path.join(dataDir,"sample.mogrt")};
+    const video={id:"v",type:"mp4",name:"Footage",assetPath:path.join(dataDir,"sample.mp4")};
+    allPresets=[graphic,video]; allPresets.forEach(p=>fs.writeFileSync(p.assetPath,"data"));
+    const scripts=[];evalHost=async script=>{scripts.push(script);return {ok:true,time:1,video:1,audio:1,token:"T",message:"ok"}}`);
+  return run;
+}
+test("native video drag disabled on startup and only exports the requested media",t=>{
+  const run=dragFixture(t);
+  run("startDrag(dragEvent,video)");
+  assert.equal(run("Object.keys(payloads).length"),0);
+  run("nativeToggle.checked=true;startDrag(dragEvent,video)");
+  assert.equal(run('payloads["com.adobe.cep.dnd.file.0"]'),run("video.assetPath"));
+  run("resetDrag()");assert.equal(run("scripts.length"),0);
+});
+test("MOGRT drag supplies no file and requires confirmation even when Add dialog is off",async t=>{
+  const run=dragFixture(t);
+  run("studio.confirm=false;window.confirm=()=>false;startDrag(dragEvent,graphic)");
+  assert.equal(run("Object.keys(payloads).join()"),"application/x-nugrahave-id");
+  await run("dropGraphic(dragEvent)");
+  assert.equal(run("scripts.length"),1);
+  await run("window.confirm=()=>true;startDrag(dragEvent,graphic);dropGraphic(dragEvent)");
+  assert.equal(run("scripts.length"),3);
+  await run("dropGraphic(dragEvent)");assert.equal(run("scripts.length"),3);
+  assert.equal(run("usageOf(graphic).count"),1);
+});
+test("cancelled, unknown and stale drops do not call Premiere",async t=>{
+  const run=dragFixture(t);
+  await run("startDrag(dragEvent,graphic);resetDrag();dropGraphic(dragEvent)");
+  await run('startDrag(dragEvent,graphic);payloads["application/x-nugrahave-id"]="other";dropGraphic(dragEvent)');
+  await run("startDrag(dragEvent,graphic);allPresets=[];dropGraphic(dragEvent)");
+  assert.equal(run("scripts.length"),0);
+});
+test("folder removal cleans paused queue, failures and usage",t=>{
+  const {run}=panel(t);
+  run('const p={id:"gone"},q={id:"keep"};queue.paused=true;queue.pending=[p,q];queue.failed=[{p}];changeUsage(p,true);forgetPresets([p])');
+  assert.equal(run("queue.pending[0].id"),"keep");
+  assert.equal(run("queue.failed.length"),0);assert.equal(run("usageOf(p).star"),false);
+});
+test("failed preference write rolls back style removal",t=>{
+  const {run}=panel(t);
+  assert.equal(run('studio.styles=[{name:"Old"}];writeJsonSafe=()=>{throw Error("disk full")};styleChange(()=>studio.styles.pop())'),false);
+  assert.equal(run("studio.styles[0].name"),"Old");
+});
+test("filtered tree and grid agree, narrow panel and grid remain bounded",t=>{
+  const {run}=panel(t);
+  run(`let seen;renderTree=(query,items)=>{seen=items};
+    allPresets=Array.from({length:48},(_,i)=>({name:"Demo "+i,id:i,type:"mogrt",assetPath:"missing",folder:"Folder"}));
+    changeUsage(allPresets[20],true);el("collection").value="star";renderSidebarAndGrid()`);
+  assert.equal(run("seen.length"),1);assert.equal(run("gridItems[0].id"),20);
+  run('el("collection").value="all";sizeEl.value=190;renderSidebarAndGrid()');
+  for(const width of [110,176,250,420,900]) {
+    run("presetListEl.clientWidth="+width+";drawGrid(true);revealCard(47)");
+    assert.ok(run("cardById.has(47) && metrics().cols>0"));
+  }
 });

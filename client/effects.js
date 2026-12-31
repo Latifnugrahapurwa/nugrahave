@@ -53,6 +53,9 @@
     render();
   }
 
+  document.querySelectorAll(".tab").forEach(item=>item.addEventListener("click",()=>{
+    document.querySelectorAll(".tab").forEach(other=>other.setAttribute("aria-selected",String(item===other)));
+  }));
   tab.addEventListener("click", open);
   ["tabPresets", "tabEffects"].forEach((id) => {
     document.getElementById(id).addEventListener("click", () => {

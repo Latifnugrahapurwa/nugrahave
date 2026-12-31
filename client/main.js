@@ -1,6 +1,6 @@
 if (refreshBtnEl) refreshBtnEl.addEventListener("click", () => { lastSignature = ""; syncSelectedClipEffects(true); });
 
-const editorActive = () => panelEffectsEl.classList.contains("active") && !document.hidden;
+const editorActive = () => panelEffectsEl.classList.contains("active") && !document.hidden && !toolPage;
 function selectionChanged() {
   if (editorActive()) syncSelectedClipEffects(true);
 }

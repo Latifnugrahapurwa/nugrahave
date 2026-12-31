@@ -1,15 +1,21 @@
-# Nugrahave 14.0.0
+# Nugrahave 14.0.1
 
 Panel CEP untuk Premiere Pro. Manifest menargetkan Premiere 22+ dengan CSXS 11+. Verifikasi versi Premiere yang dipakai sebelum menggunakan panel pada project produksi.
 
 ## Memasang pembaruan
 
 1. Tutup Premiere. Cadangkan project dan folder data Nugrahave di AppData.
-2. Ekstrak isi ZIP di root salinan repository berbasis commit `c1b603d` atau patch 13.5.0. Gabungkan folder, timpa file yang sama. Pertahankan file lama lain, termasuk CSInterface.js, scrub.js, effects.js dan presets/built-in.
+2. Ekstrak isi ZIP di root salinan repository berbasis commit `76659b0` (13.5.0) atau patch 14.0.0. Gabungkan folder, timpa file yang sama. Pertahankan file lama lain, termasuk CSInterface.js dan presets/built-in.
 3. Untuk GitHub, commit isi hasil ekstraksi termasuk .github/workflows dan .gitignore. ZIP ini hanya berisi perubahan. Di Windows, bila sudah memakai junction ke folder tersebut, buka lagi Premiere. Untuk instalasi pengembangan pertama, jalankan Install-Nugrahave.bat. Di macOS gunakan `sh install-mac.command` (belum diuji).
 4. Buka Window → Extensions → Nugrahave. Uji pada salinan project dahulu.
 
 Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Windows menyediakan opsi PlayerDebugMode yang awalnya tidak dicentang. Ekstensi development tanpa tanda tangan perlu izin tersebut. Pengaturan berlaku untuk seluruh CEP 11/12 dan bertahan setelah uninstall. Installer menolak folder junction. Workflow GitHub Actions membangun installer development setelah tes lulus. Untuk paket bertanda tangan gunakan Build-ZXP.bat beserta ZXPSignCmd. Paket hanya menyertakan preset built-in. Folder built-in masih kosong pada versi awal.
+
+## Seret dari Browse
+
+- **MOGRT** · Atur playhead Premiere. Seret kartu ke zona Playhead di panel dan periksa waktu serta track sebelum menyetujui. Konfirmasi selalu berlaku untuk drag. Melepas di luar zona ini tidak memasang grafik. Untuk pemasangan cepat gunakan + Add.
+- **MP4/MOV** · Mode eksperimental dinonaktifkan setiap panel dimuat. Centang Seret video dan terima peringatan untuk menyeret kartu ke area kosong di Timeline. Premiere menangani drop langsung. Klip audio dan video bisa tertimpa. Mode ini tidak menjalankan pemeriksaan ruang + Add, tidak tercatat di Undo panel dan tidak memperbarui statistik karena hasil aktual tidak dikonfirmasi host. Jika kursor ditolak, gunakan + Bin dan seret dari Project.
+- Uji dahulu pada sequence duplikat. Lihat AUDIT-14.0.1.md untuk pengujian dan rencana drop MOGRT langsung.
 
 ## Fitur v14
 
@@ -27,7 +33,7 @@ Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Window
 - Browse → Import Folder untuk MOGRT, MOV dan MP4. Tombol Batal menghentikan impor setelah operasi file yang sedang berjalan selesai. File asli tetap di tempatnya.
 - Klik dua kali atau + Add untuk MOGRT. Sediakan track video atas dan satu track audio yang tidak dikunci, tidak di-mute dan kosong dari playhead hingga akhir. Ini berlaku juga untuk template tanpa audio. Panel tidak menambah track atau membuat marker.
 - Untuk MP4/MOV, + Bin atau klik dua kali mengimpor salinan ke Nugrahave Media. Tempatkan video di timeline lewat Premiere. Salinan video dipertahankan saat folder dihapus agar referensi project tetap tersedia.
-- Preview memakai thumbnail MOGRT atau file pendamping bernama sama dengan ekstensi gif, webm, png atau jpg. Render AE menggunakan aerender.exe Windows untuk template After Effects yang kompatibel dan template Lossless AVI tanpa kompresi. Klik kanan pada kartu MOGRT untuk merender ulang. Cache lama mungkin perlu dirender lagi. Render melalui sequence aktif dan drag dari Browse telah dihapus.
+- Preview memakai thumbnail MOGRT atau file pendamping bernama sama dengan ekstensi gif, webm, png atau jpg. Render AE menggunakan aerender.exe Windows untuk template After Effects yang kompatibel dan template Lossless AVI tanpa kompresi. Klik kanan pada kartu MOGRT untuk merender ulang. Cache lama mungkin perlu dirender lagi. Render tidak menggunakan sequence aktif.
 - Edit mengubah klip pertama yang dipilih. Undo/Redo berlaku untuk properti yang diedit lewat panel selama sesi tersebut. Jika pilihan, susunan efek, atau nilai berubah di luar panel, tekan Sync dan periksa kembali. Ganti media lewat Properties di Premiere.
 - Effects dan transisi memakai QE API. Uji kembali setelah pembaruan Premiere.
 

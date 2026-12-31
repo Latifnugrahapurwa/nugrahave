@@ -30,7 +30,7 @@ let selectedFolder = "ALL";
 let lastSignature = "";
 let isSyncing = false;
 let openComponents = new Set(["Templates (MOGRT)"]);
-let openSubGroups = new Set();
+const subGroupState = new Map();
 
 const ALLOWED_EXT = new Set([".mogrt", ".mp4", ".mov"]);
 

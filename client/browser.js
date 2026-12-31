@@ -1,14 +1,15 @@
 function renderSidebarAndGrid() {
   const q = (searchInputEl.value || "").toLowerCase().trim();
-  renderTree(q);
+  const collection = collectionItems(allPresets);
+  renderTree(q, collection);
 
   const renderAllBtn = document.getElementById("renderAllBtn");
   renderAllBtn.hidden = !allPresets.some(p => p.type === "mogrt") || !findAerender();
   renderAllBtn.textContent = "Render AE";
-  renderAllBtn.title = "Render semua preview yang belum ada atau sudah berubah";
-  renderAllBtn.onclick = () => renderPreviews("ALL", true);
+  renderAllBtn.title = "Render hasil filter yang belum ada atau sudah berubah";
+  renderAllBtn.onclick = () => renderInBackground(gridItems.filter(p=>p.type==="mogrt" && previewState(p)!=="ok"));
 
-  const filtered = allPresets.filter((p) => {
+  const filtered = collection.filter((p) => {
     const okFolder = selectedFolder === "ALL" || inside(p, selectedFolder);
     const okQ = !q || p.name.toLowerCase().includes(q) || p.folder.toLowerCase().includes(q);
     return okFolder && okQ;
@@ -17,7 +18,7 @@ function renderSidebarAndGrid() {
   activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "All Presets" : selectedFolder;
   activeFolderCountEl.textContent = `${filtered.length} items`;
 
-  gridItems = collectionItems(filtered);
+  gridItems = filtered;
   activeFolderCountEl.textContent = gridItems.length + " items";
   presetListEl.scrollTop = 0;
   drawGrid(true);
@@ -63,13 +64,20 @@ function drawGrid(force = false) {
 
     const applyNow = () => applyPreset(preset);
     cardById.set(preset.id, card);
+    attachDrag(card,preset);
 
 
     card.addEventListener("dblclick", applyNow);
 
     const previewBox = document.createElement("div");
     previewBox.className = "preview-box";
-    buildPreview(previewBox, card, preset);
+    if (fs.existsSync(preset.assetPath)) {
+      try { buildPreview(previewBox, card, preset); }
+      catch (e) { previewBox.textContent = "Preview gagal"; recordEvent(preset.name+" · "+e.message); }
+    } else {
+      previewBox.textContent = "File hilang";
+      card.draggable = false;
+    }
     if (preset.type === "mogrt") {
       card.title = "Klik kanan: render pratinjau di latar belakang (After Effects)";
       card.addEventListener("contextmenu", (e) => {
@@ -88,9 +96,11 @@ function drawGrid(force = false) {
     const overlay = document.createElement("div");
     overlay.className = "add-overlay";
     const addBtn = document.createElement("button");
+    addBtn.disabled = !fs.existsSync(preset.assetPath);
     addBtn.textContent = preset.type === "mogrt" ? "+ Add" : "+ Bin";
     addBtn.addEventListener("dblclick", e => e.stopPropagation());
     addBtn.addEventListener("click", (e) => {
+      if (e.detail > 1) return;
       e.stopPropagation();
       applyNow();
     });
@@ -128,7 +138,7 @@ function revealCard(id) {
 }
 
 presetListEl.addEventListener("scroll", () => drawGrid());
-presetListEl.addEventListener("dragstart", e => e.preventDefault());
+
 new ResizeObserver(() => drawGrid()).observe(presetListEl);
 
 async function importFolder() {
@@ -176,6 +186,7 @@ async function importFolder() {
   }
   selectedFolder = "ALL";
   focusFolder = "";
+  searchInputEl.value = ""; el("collection").value="all";
   loadPresets();
   setStatus(added + " diimpor, " + (files.length-added) + " duplikat.");
 }

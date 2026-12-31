@@ -9,17 +9,29 @@ function recordEvent(message) {
   events.unshift(new Date().toLocaleTimeString()+"  "+String(message).slice(0,500));
   if (events.length > 150) events.pop();
 }
+function styleChange(mutator) {
+  const previous = studio.styles.slice();
+  mutator();
+  if (persist()) return true;
+  studio.styles = previous;
+  return false;
+}
 function persist() {
   try { writeJsonSafe(studioFile,studio); return true; }
   catch (e) { setStatus("Preferensi gagal disimpan. "+e.message); return false; }
 }
 function usageOf(p) { return studio.usage["id:"+p.id] || {star:false,count:0,last:0}; }
 function changeUsage(p,star) {
-  const u=usageOf(p);
+  const previous=studio.usage["id:"+p.id];
+  const u={...usageOf(p)};
   if (star) u.star=!u.star;
   else { u.count++; u.last=Date.now(); }
   studio.usage["id:"+p.id]=u;
-  persist();
+  if (!persist()) {
+    if (previous) studio.usage["id:"+p.id]=previous;
+    else delete studio.usage["id:"+p.id];
+    return;
+  }
   if (el("collection").value && el("collection").value!=="all") renderSidebarAndGrid();
 }
 function collectionItems(items) {
@@ -29,7 +41,16 @@ function collectionItems(items) {
   const key=mode==="recent"?"last":"count";
   return items.filter(p=>usageOf(p).count).sort((a,b)=>usageOf(b)[key]-usageOf(a)[key]);
 }
-el("collection").addEventListener("change",renderSidebarAndGrid);
+el("collection").addEventListener("change",()=>{
+  selectedFolder="ALL"; focusFolder=""; renderSidebarAndGrid();
+});
+function forgetPresets(gone) {
+  const ids=new Set(gone.map(p=>p.id));
+  queue.pending=queue.pending.filter(p=>!ids.has(p.id));
+  queue.failed=queue.failed.filter(f=>!ids.has(f.p.id));
+  for (const id of ids) delete studio.usage["id:"+id];
+  persist();
+}
 
 function node(tag,text,parent=work,cls="") {
   const x=document.createElement(tag);
@@ -55,6 +76,7 @@ function check(label,state,change) {
   return box;
 }
 function openTool(page) {
+  closeMenu();
   toolPage=page;
   toolbox.hidden=false;
   document.querySelectorAll("[data-page]").forEach(b=>b.classList.toggle("on",b.dataset.page===page));
@@ -90,9 +112,9 @@ function stylePage() {
     const chosen=new Set();
     button(line,"Simpan",()=>{
       if (!name.value.trim() || !chosen.size) throw Error("Isi nama dan centang parameter.");
-      studio.styles.push({name:name.value.trim(),fields:Array.from(chosen)});
+      if (!styleChange(()=>studio.styles.push({name:name.value.trim(),fields:Array.from(chosen)}))) return;
       styleIndex=studio.styles.length-1;
-      captured=[]; persist(); openTool("styles");
+      captured=[]; openTool("styles");
     },true);
     button(line,"Batal",()=>{ captured=[]; openTool("styles"); });
     const all=captured.map(f=>check(f.label+" · "+String(f.value).slice(0,50),false,
@@ -108,7 +130,8 @@ function stylePage() {
   const style=studio.styles[styleIndex];
   button(line,"Hapus",()=>{
     if (!window.confirm("Hapus gaya "+style.name+"?")) return;
-    studio.styles.splice(styleIndex,1); styleIndex=0; persist();openTool("styles");
+    if (!styleChange(()=>studio.styles.splice(styleIndex,1))) return;
+    styleIndex=0; openTool("styles");
   });
   button(row(),"Terapkan ke pilihan",async()=>{
     const plan=await styleCall("preview",style.fields);
@@ -138,7 +161,7 @@ function renderInBackground(items) {
 }
 async function pumpQueue() {
   if (queue.running || queue.paused || !queue.pending.length) return;
-  if (activeJob) return setStatus("Tunggu "+activeJob+" lalu lanjutkan.");
+  if (activeJob) { queue.paused=true; refreshQueue(); return setStatus("Tunggu "+activeJob+" lalu lanjutkan."); }
   queue.running=true;
   try {
     await exclusiveJob("Render AE",async()=>{
@@ -255,7 +278,7 @@ function libraryPage() {
     setStatus("Pack tersimpan di "+dest);
     showInExplorer(dest);
   }),true);
-  button(actions,"Impor pack",()=>{closeTool();el("importBtn").click();});
+  button(actions,"Impor pack",()=>{if(activeJob) return setStatus(activeJob+" masih berjalan.");closeTool();el("importBtn").click();});
   node("h3","Cache preview");
   const summary=node("p","Menghitung ukuran…");
   cacheIndex().then(files=>{
@@ -282,7 +305,7 @@ function diagnostics() {
   button(actions,"Periksa ulang",()=>openTool("diag"));
   button(actions,"Simpan log",()=>{
     const file=path.join(dataDir,"diagnostics-"+Date.now()+".json");
-    writeJsonSafe(file,{version:"14.0.0",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
+    writeJsonSafe(file,{version:"14.0.1",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
     showInExplorer(dataDir); setStatus("Log lokal disimpan.");
   });
   button(actions,"Kosongkan",()=>{events.length=0;openTool("diag");});

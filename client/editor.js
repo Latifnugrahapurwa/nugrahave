@@ -21,7 +21,11 @@ async function pushPropertyValue(target, compIndex, propIndex, kind, value, fiel
     field
   }));
   const res = await evalHost(`nugrahaveSetEffectProperty('${payload}')`);
-  if (!res || !res.ok) setStatus(`Gagal update: ${(res && res.error) || "Error"}`);
+  if (!res || !res.ok) {
+    setStatus((res && res.error) || "Gagal memperbarui nilai.");
+    lastSignature = "";
+    await syncSelectedClipEffects(true);
+  }
 }
 
 let frameInfo = null;
@@ -230,6 +234,7 @@ function buildPropertyRow(target, compIndex, prop) {
     num.value = String(valRounded);
 
     const applyNum = (v) => {
+      if (String(v).trim() === "" || !Number.isFinite(Number(v))) { num.value = range.value; return; }
       const parsed = round2(v);
       if (Number.isNaN(parsed)) return;
       range.value = String(parsed);
@@ -274,7 +279,10 @@ function buildPropertyRow(target, compIndex, prop) {
     [xInp, yInp].forEach((inp) => { inp.type = "number"; inp.step = inPixels ? "1" : "0.01"; });
     xInp.value = show(prop.value[0], sx);
     yInp.value = show(prop.value[1], sy);
-    const sendVec = () => pushPropertyValue(target, compIndex, prop.index, "array", [(Number(xInp.value) || 0) / sx, (Number(yInp.value) || 0) / sy]);
+    const sendVec = () => {
+      if (!xInp.value || !yInp.value) return setStatus("Isi koordinat X dan Y.");
+      pushPropertyValue(target, compIndex, prop.index, "array", [Number(xInp.value) / sx, Number(yInp.value) / sy]);
+    };
     xInp.addEventListener("change", sendVec);
     yInp.addEventListener("change", sendVec);
     resetBtn.addEventListener("click", () => {
@@ -287,6 +295,9 @@ function buildPropertyRow(target, compIndex, prop) {
     group.appendChild(Object.assign(document.createElement("span"), { className: "vec-tag", textContent: "Y" }));
     group.appendChild(yInp);
     control.appendChild(group);
+  } else if (typeof prop.value === "object") {
+    control.textContent = "Edit di Premiere";
+    resetBtn.hidden = true;
   } else {
     const txt = document.createElement("input");
     txt.type = "text";
@@ -339,7 +350,7 @@ function renderEffectsData(res) {
     if (!visibleProps.length) return;
 
     const card = document.createElement("div");
-    const isOpen = openComponents.has(comp.displayName) || comp.isGraphicComp;
+    const isOpen = openComponents.has(comp.displayName);
     card.className = "comp-card" + (isOpen ? " open" : "");
 
     const summary = document.createElement("button");
@@ -365,8 +376,8 @@ function renderEffectsData(res) {
 
     if (subGroups.size > 1 || (subGroups.size === 1 && !subGroups.has("General"))) {
       subGroups.forEach((items, groupName) => {
-        const sgKey = `${comp.displayName}::${groupName}`;
-        const sgOpen = openSubGroups.has(sgKey) || (comp.isGraphicComp && openSubGroups.size === 0);
+        const sgKey = `${comp.index}::${comp.displayName}::${groupName}`;
+        const sgOpen = subGroupState.has(sgKey) ? subGroupState.get(sgKey) : comp.isGraphicComp;
         const sg = document.createElement("div");
         sg.className = "mogrt-subgroup" + (sgOpen ? " open" : "");
 
@@ -375,8 +386,7 @@ function renderEffectsData(res) {
         headerBtn.innerHTML = `<span><span class="comp-chevron">${sgOpen ? "▾" : "▸"}</span>${esc(groupName)}</span><span class="muted">${items.length}</span>`;
         headerBtn.addEventListener("click", () => {
           const next = !sg.classList.contains("open");
-          if (next) openSubGroups.add(sgKey);
-          else openSubGroups.delete(sgKey);
+          subGroupState.set(sgKey, next);
           sg.classList.toggle("open", next);
           headerBtn.querySelector(".comp-chevron").textContent = next ? "▾" : "▸";
         });
@@ -403,6 +413,7 @@ function renderEffectsData(res) {
 let editorPressed = false;
 const editorRoot = document.getElementById("effectsContainer");
 editorRoot.addEventListener("mousedown", () => { editorPressed = true; }, true);
+document.addEventListener("visibilitychange", () => { editorPressed = false; });
 document.addEventListener("mouseup", () => { editorPressed = false; }, true);
 editorRoot.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") e.target.blur(); });
 
