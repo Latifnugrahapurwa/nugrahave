@@ -101,35 +101,36 @@ function detectTimeline(data,w,h,ox,oy,info,dpi=96){
   for(let y=top+16;y<H-10;y++)for(let x=1;x<first.x-40;x++){
     if(!bright(x,y)||!bright(x+5,y)||bright(x+3,y))continue;
     if(maskCost(x,y,V,7)>9 || maskCost(x+7,y,one,5)>7)continue;
-    const centers=[y+4];
-    for(let v=1;v<Math.min(info.count,9);v++){
-      let best=10,cy;
-      for(let j=centers[v-1]-30;j<=centers[v-1]-17;j++){
-        if(j<=top+11)continue;
-        const cost=maskCost(x,j,V,7);
-        if(cost<best){best=cost;cy=j+4;}
+    // Read boundaries in the blank track header, independent of row height.
+    function line(j){
+      let votes=0;
+      for(let dx=65;dx<120;dx+=3){
+        const value=at(x+dx,j);
+        if(value>=38 && value<86)votes++;
       }
-      if(best>=10)break;
-      centers.push(cy);
+      return votes>=13;
     }
-    if(centers.length<Math.min(2,info.count))continue;
-    const gap=centers.length>1?centers[0]-centers[1]:17;
-    if(gap<14 || gap>25 || centers.some((c,i)=>Math.abs(c-centers[0]+gap*i)>1))continue;
-    // The video/audio divider is thicker than an ordinary row line.
-    let divider=false;
-    for(let y0=centers[0]+Math.floor(gap/2)-1;y0<=centers[0]+Math.floor(gap/2)+3;y0++){
-      let hits=0;
-      for(let dx=65;dx<115;dx+=4){
-        const floor=at(x+dx,y0-4);
-        if(floor<60 && at(x+dx,y0)>floor+9 && at(x+dx,y0+1)>floor+9)hits++;
+    let bottom=y+4;
+    while(bottom<H-3 && !(line(bottom)&&line(bottom+1)))bottom++;
+    if(bottom-y>17 || bottom-y<9 || !line(bottom+2))continue;
+    const boundaries=[bottom];
+    for(let j=bottom-5;j>=top+11 && boundaries.length<=info.count;j--){
+      if(!line(j))continue;
+      if(boundaries[boundaries.length-1]-j<12)continue;
+      boundaries.push(j);
+    }
+    if(boundaries.length!==info.count+1 || boundaries[1]>=y || boundaries[1]<y-38)continue;
+    let evidence=0;
+    for(let n=0;n<info.count;n++){
+      const center=Math.floor((boundaries[n]+boundaries[n+1])/2);
+      for(let d=-6;d<=-2;d++){
+        if(maskCost(x,center+d,V,7)<=13){evidence++;break;}
       }
-      if(hits>=9)divider=true;
     }
-    if(divider)matches.push({centers,gap,x});
+    if(evidence>=Math.ceil(info.count*.55))matches.push({boundaries,x});
   }
   if(matches.length!==1)return null;
-  const {centers,gap}=matches[0];
-  const edges=Array.from({length:centers.length+1},(_,i)=>oy+Math.round((centers[0]+gap*(.5-i))*scale));
+  const edges=matches[0].boundaries.map(j=>oy+Math.round(j*scale));
   const fpp=candidates[0].interval/step;
   let left=first.x,right=last.x;
   for(const side of [-1,1]){

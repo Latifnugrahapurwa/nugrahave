@@ -1,6 +1,6 @@
 // Local preferences live separately from the asset manifest.
 const studioFile = path.join(dataDir,"studio-v14.json");
-const studio = Object.assign({usage:{},styles:[],confirm:true,limit:512},readJsonSafe(studioFile,{}));
+const studio = Object.assign({usage:{},styles:[],limit:512},readJsonSafe(studioFile,{}));
 const events = [], el = id => document.getElementById(id);
 const work = el("workArea"), toolbox = el("toolBox");
 let toolPage = "", captured = [], styleIndex = 0;
@@ -265,7 +265,6 @@ async function exportPack(items,folder) {
 }
 function libraryPage() {
   node("h3","Penempatan MOGRT");
-  check("Konfirmasi track dan waktu sebelum Add",studio.confirm,on=>{studio.confirm=on;persist();});
   node("p","Track diperiksa ulang sebelum impor. Sisakan ruang kosong hingga akhir pada track video atas dan satu track audio.");
   node("h3","Preset pack");
   node("p","Ekspor hasil Browse saat ini ("+gridItems.length+" aset) ke folder baru bersama preview pendamping. Untuk impor, pilih folder pack.");
@@ -305,7 +304,7 @@ function diagnostics() {
   button(actions,"Periksa ulang",()=>openTool("diag"));
   button(actions,"Simpan log",()=>{
     const file=path.join(dataDir,"diagnostics-"+Date.now()+".json");
-    writeJsonSafe(file,{version:"14.4.1",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
+    writeJsonSafe(file,{version:"14.5.0",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
     showInExplorer(dataDir); setStatus("Log lokal disimpan.");
   });
   button(actions,"Kosongkan",()=>{events.length=0;openTool("diag");});

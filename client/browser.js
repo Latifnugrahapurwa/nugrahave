@@ -69,7 +69,9 @@ function drawGrid(force = false) {
     attachDrag(card,preset);
 
 
-    card.addEventListener("dblclick", applyNow);
+    card.addEventListener("dblclick", e=>{
+      if(!cursorJob && !e.target.closest("button") && Date.now()>(card.suppressAddUntil||0)) applyNow();
+    });
 
     const previewBox = document.createElement("div");
     previewBox.className = "preview-box";
@@ -104,7 +106,7 @@ function drawGrid(force = false) {
     addBtn.title = preset.type === "mogrt" ? "Pasang di playhead" : "Impor ke bin";
     addBtn.addEventListener("dblclick", e => e.stopPropagation());
     addBtn.addEventListener("click", (e) => {
-      if (e.detail > 1) return;
+      if (e.detail > 1 || Date.now()<(card.suppressAddUntil||0)) return;
       e.stopPropagation();
       applyNow();
     });

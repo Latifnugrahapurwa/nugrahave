@@ -41,6 +41,7 @@ function sendOverlay(line){if(overlay && !overlay.proc.killed)overlay.proc.stdin
 function endCursor(job,msg){
   if(cursorJob!==job)return;
   clearTimeout(job.timer);
+  if(job.dragged)job.card.suppressAddUntil=Date.now()+500;
   sendOverlay(job.id+" stop");
   if(job.card)job.card.classList.remove("guarded","checking");
   timelineMap=null;cursorJob=null;
@@ -58,25 +59,45 @@ function estimate(map,data,x,y){
   const v=map.edges.findIndex((edge,i)=>i>0 && y>edge && y<map.edges[i-1])-1;
   if(v<0 || !data.video[v])return null;
   const scale=(q.frame-p.frame)/(q.x-p.x);
-  const frame=Math.round(p.frame+(x-p.x)*scale),end=frame+data.frames;
+  let frame=Math.round(p.frame+(x-p.x)*scale),end=frame+data.frames;
   const free=t=>!t.blocked && t.spans.every(([s,e])=>e<=frame || s>=end);
+  // Snap only from an already valid position. A collision stays a collision.
+  const allowed=()=>free(data.video[v]) && (!data.sound || data.audio.some(free));
+  if(allowed() && Number.isFinite(data.head)){
+    const original=frame;
+    const anchors=[data.head,0];
+    for(const [start,stop] of data.video[v].spans)anchors.push(stop,start-data.frames);
+    const near=anchors.filter(n=>n>=Math.max(0,p.frame) && n<=q.frame && Math.abs(n-original)<=scale*5)
+      .sort((a,b)=>Math.abs(a-original)-Math.abs(b-original));
+    for(const n of near){
+      frame=n;end=n+data.frames;
+      if(allowed())break;
+      frame=original;end=frame+data.frames;
+    }
+  }
   const a=data.sound?data.audio.findIndex(free):0;
   const reason=data.video[v].blocked?"TERKUNCI":!free(data.video[v])?"BENTURAN VIDEO":a<0?"BENTURAN AUDIO":"";
   const px=f=>Math.round(p.x+(f-p.frame)/scale);
   const left=px(frame),top=map.edges[v+1];
   const sec=f=>(f*data.unit/254016000000).toFixed(3);
   return {frame,v,a,ok:!reason,paint:[left,top,Math.max(2,Math.min(Math.floor(q.x),px(end))-left),map.edges[v]-top,
-    reason?0:1,"@serial",reason||"PAS", "V"+(v+1),sec(frame)+"s - "+sec(end)+"s","|",sec(data.frames)+"s",end>q.frame?">":""].join(" ")};
+    reason?0:1,"@serial",reason||"", "V"+(v+1),sec(data.frames)+"s"+(end>q.frame?">":"")].join(" ")};
 }
 function showPointer(job,x,y){
   const pos=estimate(timelineMap,job.info,x,y);
+  if(pos && job.preview && pos.paint===job.preview.paint)return;
   job.serial=(job.serial||0)+1;
   job.preview=pos;
+  if(pos){
+    const seconds=f=>(f*job.info.unit/254016000000).toFixed(3);
+    statusBarEl.textContent="V"+(pos.v+1)+" · "+seconds(pos.frame)+" – "+seconds(pos.frame+job.info.frames)+" s · "+seconds(job.info.frames)+" s"+(pos.ok?"":" · Drop dibatalkan");
+  }else statusBarEl.textContent="Seret ke track video · Esc untuk batal";
   sendOverlay(job.id+" paint"+(pos?" "+pos.paint.replace("@serial",String(job.serial)):""));
 }
 async function handlePointer(job,event,args,reason){
   if(event==="cancel")return endCursor(job,reason==="view"?"Tampilan Timeline berubah. Drop dibatalkan.":"");
   if(event==="screen"){
+    job.card.suppressAddUntil=Date.now()+800;job.dragged=true;
     const [w,h,x,y,dpi]=args.slice(0,5).map(Number);
     timelineMap=detectTimeline(Buffer.from(args[5],"base64"),w,h,x,y,job.info,dpi);
     if(!timelineMap)throw Error("Timeline tidak terbaca. Pastikan playhead, ruler waktu, dan V1 terlihat.");
@@ -121,7 +142,7 @@ async function pressCard(e,card,preset){
     sendOverlay("start "+job.id+" drag");
     job.info=res;card.classList.remove("checking");card.classList.add("guarded");
 
-    setStatus("Hijau dapat dipasang · merah batal · Esc untuk keluar.");
+    setStatus("Ungu dapat dipasang · merah batal · Esc untuk keluar.");
   } catch(e){endCursor(job,e.message);}
 }
 document.addEventListener("mouseup",e=>{

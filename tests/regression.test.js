@@ -415,6 +415,7 @@ test("auto reader uses the ruler, playhead and video divider with no manual poin
     glyph(62,146-i*17,7,[99,34,34,54,20,28,28,8]);
     glyph(69,146-i*17,5,i?two:[0,12,12,4,4,4,4,14]);
   }
+  for(const y of [108,125,142])for(let x=0;x<210;x++)set(x,y,49);
   for(let y=159;y<162;y++)for(let x=0;x<210;x++)set(x,y,49);
   const info={head:675,unit:4233600000,count:3};
   const result=detect(d,w,h,0,0,info);
@@ -423,4 +424,21 @@ test("auto reader uses the ruler, playhead and video divider with no manual poin
   assert.equal(detect(d,w,h,0,0,{...info,head:55}),null);
   d.fill(30,159*w,162*w);
   assert.equal(detect(d,w,h,0,0,info),null);
+});
+test("MOGRT Add validates and imports without confirmation",async t=>{
+  const run=dragFixture(t);
+  await run('window.confirm=()=>{throw Error("dialog")};applyPreset(graphic)');
+  assert.equal(run("scripts.length"),2);
+});
+test("snap to visible gap edge but never correct a collision into a valid drop",t=>{
+  const run=mapped(t);
+  run("info.head=0;info.frames=20");
+  assert.equal(run("estimate(map,info,404,880).frame"),100);
+  assert.equal(run("estimate(map,info,398,880).ok"),false);
+});
+test("mixed height timeline reproduces the nine-track layout at 60 fps",t=>{
+  const run=mapped(t);
+  run("map.points=[{x:264,frame:0},{x:1080,frame:1200}];map.edges=[910,892,875,858,841,824,807,790,773,733];info.head=159;info.frames=274;info.video=Array.from({length:9},()=>({spans:[]}))");
+  assert.match(run("estimate(map,info,400,782).paint"),/^400 773 186 17 1 .*V8/);
+  assert.equal(run("estimate(map,info,400,750).v"),8);
 });

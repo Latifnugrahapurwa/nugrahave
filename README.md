@@ -1,11 +1,11 @@
-# Nugrahave 14.4.1
+# Nugrahave 14.5.0
 
 Panel CEP untuk Premiere Pro. Manifest menargetkan Premiere 22+ dengan CSXS 11+. Verifikasi versi Premiere yang dipakai sebelum menggunakan panel pada project produksi.
 
 ## Memasang pembaruan
 
 1. Tutup Premiere. Cadangkan project dan folder data Nugrahave di AppData.
-2. Ekstrak ZIP di root repository berbasis commit `c618dfd` (14.1.1) atau patch 14.2.0 sampai 14.4.0. Timpa berkas yang sama dan pertahankan berkas lain.
+2. Ekstrak ZIP di root repository berbasis commit `c618dfd` (14.1.1) atau patch 14.2.0 sampai 14.4.1. Timpa berkas yang sama dan pertahankan berkas lain.
 3. Untuk GitHub, commit isi hasil ekstraksi termasuk .github/workflows. ZIP ini hanya berisi perubahan. Di Windows, bila sudah memakai junction ke folder tersebut, buka lagi Premiere. Untuk instalasi pengembangan pertama, jalankan Install-Nugrahave.bat. Di macOS gunakan `sh install-mac.command` (belum diuji).
 4. Buka Window → Extensions → Nugrahave. Uji pada salinan project dahulu.
 
@@ -21,7 +21,7 @@ Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Window
 ## Fitur v14
 
 - **Browse** · Klik bintang pada kartu untuk menandai favorit. Pilih Favorit, Terakhir dipakai atau Sering dipakai di atas daftar folder. Urutan mengikuti penggunaan yang berhasil. Pencarian dan filter folder tetap berlaku.
-- **Penempatan MOGRT** · Konfirmasi waktu dan track tujuan. Panel memeriksa ulang sequence, playhead dan jalur yang tersedia. Matikan dialog di Tools → Library bila perlu. Pemeriksaan tetap aktif. MOGRT selalu membutuhkan satu jalur audio bebas sebagai cadangan.
+- **Penempatan MOGRT** · Klik ganda atau + memasang di playhead setelah pemeriksaan track tanpa meminta konfirmasi. Drag memakai posisi pointer.
 - **Edit → Preset parameter** · Pilih klip sumber, ambil parameter, centang kolom yang ingin disalin, beri nama dan simpan. Pilih satu atau beberapa klip tujuan, lalu Terapkan. Tinjau jumlah perubahan dan kolom yang dilewati. Satu Undo panel mengembalikan satu batch selama target masih cocok. Bila gagal, panel mencoba mengembalikan nilai sebelumnya. Periksa hasilnya.
 - **Kompatibilitas gaya** · Efek dan parameter harus memiliki posisi, identitas dan jenis yang sesuai. Mendukung angka, sakelar, titik 2D, warna yang terbaca dan atribut font satu nilai. Isi teks, Blend Mode, media dan parameter animasi dikecualikan. Gaya dan statistik disimpan lokal di studio-v14.json.
 - **Tools → Antrean** · Jalankan Render AE dari Browse atau menu folder. Lihat progres, jeda, lanjutkan, batalkan sisa atau ulangi kegagalan. Render aktif diselesaikan dahulu. Antrean tidak bertahan setelah panel ditutup.

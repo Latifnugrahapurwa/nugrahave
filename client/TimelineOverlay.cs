@@ -44,6 +44,7 @@ public static class TimelineOverlay {
             }
         }
         public void Draw(Rectangle bounds,Color color,string title) {
+            if(Visible && Bounds==bounds && BackColor==color && Text==title)return;
             Bounds=bounds; BackColor=color; Text=title; if(!Visible)Show(); Invalidate();
         }
     }
@@ -51,7 +52,7 @@ public static class TimelineOverlay {
     struct Box { public int Left,Top,Right,Bottom; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Box rect);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
-    static Surface tip,bar;
+    static Surface bar;
     static readonly Queue<string> messages=new Queue<string>();
     static int mode,deadline;
     static Point previous,origin;
@@ -60,15 +61,10 @@ public static class TimelineOverlay {
     static string token;
     static void Send(string line) { Console.WriteLine(line);Console.Out.Flush(); }
     static void HideAll(){
-        tip.Hide();bar.Hide();mode=0;check=Rectangle.Empty;
+        bar.Hide();mode=0;check=Rectangle.Empty;
         if(sample!=null){sample.Dispose();sample=null;}
     }
     static void Abort(string reason){HideAll();Send(token+" cancel "+reason);}
-    static void Caption(Point p,string text,Color bg) {
-        var screen=Screen.FromPoint(p).Bounds;int w=Math.Min(screen.Width,440);
-        int x=Math.Max(screen.Left,Math.Min(p.X+12,screen.Right-w));
-        tip.Draw(new Rectangle(x,p.Y-screen.Top>55?p.Y-50:p.Y+30,w,26),bg,text);
-    }
     static Bitmap Grab(Rectangle r){
         var b=new Bitmap(r.Width,r.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using(Graphics g=Graphics.FromImage(b))g.CopyFromScreen(r.Location,Point.Empty,b.Size);
@@ -124,12 +120,14 @@ public static class TimelineOverlay {
             check=Rectangle.FromLTRB(int.Parse(w[2]),int.Parse(w[3]),int.Parse(w[4]),int.Parse(w[5]));
         }
         if(w[1]=="paint" && mode==2){
-            if(w.Length<8){tip.Hide();bar.Hide();return;}
+            if(w.Length<8){bar.Hide();return;}
             int x=int.Parse(w[2]),y=int.Parse(w[3]),width=int.Parse(w[4]),h=int.Parse(w[5]);
-            Color bg=w[6]=="1"?Color.FromArgb(0,129,101):Color.FromArgb(189,40,59);
-            bar.Draw(new Rectangle(x,y,width,h),bg,"");
-            Caption(Cursor.Position,string.Join(" ",w,8,w.Length-8),bg);
-            bar.Update();tip.Update();Send(token+" painted "+w[7]);
+            Color bg=w[6]=="1"?Color.FromArgb(112,79,190):Color.FromArgb(189,40,59);
+            string label=string.Join(" ",w,8,w.Length-8).Trim();
+            if(TextRenderer.MeasureText(label,bar.Font).Width>width-4)
+                label=width>=83?w[w.Length-1]:"";
+            bar.Draw(new Rectangle(x,y+1,width,Math.Max(1,h-2)),bg,label);
+            bar.Update();Send(token+" painted "+w[7]);
         }
     }
     static void Poll(){
@@ -142,8 +140,8 @@ public static class TimelineOverlay {
         if(Down(27)||Down(2)||Down(16)||Down(17)||Down(18)||Environment.TickCount-deadline>=0||!Premiere()){Abort("cancel");return;}
         Point p=Cursor.Position;
         if(!Down(1)){
-            if(mode!=2 || !tip.Visible){Abort("cancel");return;}
-            tip.Hide();bar.Hide();Thread.Sleep(50);
+            if(mode!=2 || !bar.Visible){Abort("cancel");return;}
+            bar.Hide();Thread.Sleep(50);
             if(!Premiere() || !SameView()){Abort("view");return;}
             HideAll();Send(token+" up "+p.X+" "+p.Y);return;
         }
@@ -156,8 +154,8 @@ public static class TimelineOverlay {
     }
     public static void Run(){
         try{SetThreadDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){}
-        tip=new Surface();tip.Opacity=.98;
-        bar=new Surface();bar.Opacity=.74;
+
+        bar=new Surface();bar.Opacity=.76;
         Thread input=new Thread(new ThreadStart(delegate(){
             for(;;){string line=Console.ReadLine();lock(messages){messages.Enqueue(line??"exit");}if(line==null)return;}
         }));
