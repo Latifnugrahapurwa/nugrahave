@@ -1,56 +1,100 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const host=fs.readFileSync(path.join(__dirname,"../host/index.jsx"),"utf8");
-const list=(...a)=>Object.assign(a,{numItems:a.length,numTracks:a.length});
-const unit=8467200000;
-const time=f=>({ticks:String(BigInt(f)*BigInt(unit))});
-const span=(x,y)=>({start:time(x),end:time(y)});
-function lane(id,...items){return {id,clips:list(...items),transitions:list(),isLocked:()=>false,isMuted:()=>false};}
-function fixture(frame=100){
-  const v=lane(1,span(frame-20,frame),span(frame+30,frame+100)),a=lane(2,span(0,frame+100)),calls=[];
-  const seq={sequenceID:"main",timebase:String(unit),getPlayerPosition:()=>time(1),videoTracks:list(v),audioTracks:list(a),
-    importMGT(...args){calls.push(args);return span(frame,frame+30);}};
-  const app={project:{activeSequence:seq,documentID:"p"}},api={};
-  const f={size:10};
-  function File(){Object.assign(this,{exists:true,length:f.size,modified:new Date(100)});}
-  vm.runInNewContext(host,{app,$:{global:api},File});
-  const call=req=>JSON.parse(api.nugrahaveCursor(JSON.stringify(req)));
-  const key=call({action:"read"}).key;
-  const arm=opts=>call({action:"arm",duration:1,audio:false,id:"job",asset:"/x.mogrt",unit,key,...opts});
-  const drop=opts=>call({action:"drop",frame,v:0,a:0,id:"job",unit,key,...opts});
-  return Object.assign(f,{seq,v,a,calls,arm,drop});
+const list=(...a)=>Object.assign(a,{numItems:a.length,numTracks:a.length,numSequences:a.length});
+function lane(id,locked=false,...clips) {
+  return {id,locked,clips:list(...clips),transitions:list(),isLocked(){return this.locked;},
+    setLocked(v){this.locked=!!v;},isMuted(){return false;}};
 }
-test("no sequence switching, locator or lock writes",()=>{
-  assert.doesNotMatch(host,/\.clone\(|openSequence|deleteSequence|NV_Cursor|setLocked\(/);
-});
-for(const frame of [100,30000001])test("exact fit with full audio at frame "+frame,()=>{
-  const f=fixture(frame);assert.equal(f.arm().frames,30);
-  assert.equal(f.drop().placed,true);assert.deepEqual(f.calls,[["/x.mogrt",time(frame).ticks,0,0]]);
-  assert.equal(f.drop().ok,false);assert.equal(f.calls.length,1);
-});
-for(const reason of ["left","right","transition","partial frame","audio","locked","muted","new clip","scope","timebase","file","replay","invalid track","stale","longer"]){
-  test("reject "+reason+" before import",()=>{
-    const f=fixture();const opts={};
-    if(reason==="left")opts.frame=99;
-    if(reason==="right")opts.frame=101;
-    if(reason==="transition")f.v.transitions=list(span(129,135));
-    if(reason==="partial frame")f.v.clips[1].start.ticks=String(BigInt(time(130).ticks)-1n);
-    if(reason==="locked")f.v.isLocked=()=>true;
-    if(reason==="muted")f.v.isMuted=()=>true;
-    if(reason==="invalid track")opts.v=1;
-    if(reason==="replay")opts.id="old";
-    if(reason==="stale")opts.key="wrong";
-    assert.ok(f.arm({audio:reason==="audio",duration:reason==="longer"?1.01:1}).ok);
-    if(reason==="scope")f.seq.sequenceID="other";
-    if(reason==="timebase")f.seq.timebase=1;
-    if(reason==="file")f.size++;
-    if(reason==="new clip")f.v.clips=list(span(101,102));
-    assert.equal(f.drop(opts).ok,false);assert.equal(f.calls.length,0);
-  });
+function fixture() {
+  const old={nodeId:10,start:{ticks:"0"},end:{ticks:"999999999999999999"}};
+  const video=lane(1,false,old),empty=lane(2),audio=lane(3),music=lane(4,false,old),manual=lane(5,true,old);
+  const other={name:"alt",sequenceID:"S2",videoTracks:list(lane(6,false,old))};
+  const imports=[];
+  const seq={name:"main",sequenceID:"S1",videoTracks:list(video,empty,manual),audioTracks:list(music,audio),
+    getPlayerPosition(){throw Error("must never use playhead");},
+    importMGT(asset,ticks,v,a) {
+      assert.equal(video.locked,true); assert.equal(music.locked,true); assert.equal(manual.locked,true);
+      assert.equal(other.videoTracks[0].locked,true); assert.equal(empty.clips.numItems,0);
+      imports.push([asset,ticks,v,a]);
+      const created={nodeId:20,start:{ticks,seconds:73}};
+      empty.clips=list(created); return created;
+    }};
+  const project={documentID:"p",sequences:list(seq,other),activeSequence:seq};
+  const app={project,projects:{numProjects:1}};
+  const api={};
+  function File(f){this.fsName=f;this.name=f.split("/").pop();this.exists=true;this.modified=new Date(0);}
+  vm.runInNewContext(host,{$:{global:api},app,File});
+  const id="abc123abc123abc123abc123",file="/cache/NV_Duration_4567.mov";
+  const call=(action,extra={})=>JSON.parse(api.nugrahaveCursor(JSON.stringify({id,file,sound:true,asset:"/x.mogrt",action,...extra})));
+  function drop(media=file){
+    const clip={nodeId:30,start:{ticks:"20004311234567899"},projectItem:{getMediaPath:()=>media},
+      remove(ripple,align){assert.equal(ripple,false);assert.equal(align,false);empty.clips=list();}};
+    empty.clips=list(clip);return clip;
+  }
+  function restored(){
+    assert.equal(video.locked,false); assert.equal(music.locked,false); assert.equal(manual.locked,true);
+    assert.equal(other.videoTracks[0].locked,false);assert.equal(video.clips[0],old);
+    assert.equal(music.clips[0],old); assert.equal(call("status").owner,"");
+  }
+  return {call,drop,restored,app,project,seq,empty,video,manual,music,audio,other,imports};
 }
-test("audio uses a gap rather than a blank track",()=>{
-  const f=fixture();f.seq.audioTracks=list(f.a,lane(3,span(0,100),span(130,140)));
-  assert.ok(f.arm({audio:true}).ok);assert.ok(f.drop({a:1}).placed);assert.equal(f.calls[0][3],1);
+test("cursor uses exact native drop ticks (beyond JS integer precision) with locks held",()=>{
+  const f=fixture(),r=f.call("arm");assert.ok(r.ok,r.error);assert.equal(r.lanes,"V2");
+  assert.equal(f.call("finish").waiting,true);
+  f.drop();assert.ok(f.call("finish").placed);
+  assert.deepEqual(f.imports,[["/x.mogrt","20004311234567899",1,1]]);
+  f.restored(); assert.equal(f.call("finish").ok,false);assert.equal(f.imports.length,1);
 });
-test("invalid source duration or audio fails closed",()=>{
-  const f=fixture();for(const opts of [{duration:0},{duration:null},{audio:null}])assert.equal(f.arm(opts).ok,false);
+test("early cancel, late cancel and session ownership",()=>{
+  const f=fixture();assert.ok(f.call("arm").ok);
+  assert.equal(f.call("arm").ok,false);assert.equal(f.call("cancel",{id:"bad"}).ok,false);
+  assert.ok(f.video.locked);f.call("cancel");f.restored();
+  f.call("arm");assert.equal(f.call("finish",{last:true}).ok,false);f.restored();
+});
+test("reject multi-project or occupied audio for templates with sound",()=>{
+  for(const change of [f=>f.app.projects.numProjects=2,f=>f.audio.clips=list({})]){
+    const f=fixture();change(f);assert.equal(f.call("arm").ok,false);f.restored();
+  }
+});
+test("silent graphic on appended lane with all audio occupied",()=>{
+  const f=fixture();f.audio.clips=list({});f.seq.videoTracks=list(f.video,f.manual);
+  const plan=f.call("arm",{sound:false});assert.ok(plan.ok);assert.match(plan.lanes,/atas V2/);
+  f.seq.videoTracks=list(f.video,f.manual,f.empty);f.drop();
+  assert.ok(f.call("finish").placed);assert.deepEqual(f.imports[0].slice(2),[2,0]);f.restored();
+});
+test("muted or transition lane cannot be a target",()=>{
+  for(const change of [f=>f.empty.transitions=list({}),f=>f.empty.isMuted=()=>true]){
+    const f=fixture();change(f);assert.match(f.call("arm").lanes,/atas V3/);
+    f.drop();assert.equal(f.call("finish",{last:true}).ok,false);assert.equal(f.imports.length,0);f.restored();
+  }
+});
+test("unrelated track changes are rejected",()=>{
+  const f=fixture();f.call("arm");f.drop();f.seq.videoTracks=list(f.empty,f.video,f.manual);
+  assert.equal(f.call("finish").ok,false);assert.equal(f.imports.length,0);f.restored();
+});
+test("failure halfway through locking releases only locks owned by this session",()=>{
+  const f=fixture();f.music.setLocked=()=>{};assert.equal(f.call("arm").ok,false);f.restored();
+  const g=fixture();delete g.video.setLocked;assert.equal(g.call("arm").ok,false);g.restored();
+});
+test("changing sequence, unlocking a protected lane or editing the target blocks replacement",()=>{
+  for(const change of [f=>f.project.activeSequence=f.other,f=>f.video.locked=false,
+      f=>f.audio.clips=list({}),f=>f.empty.transitions=list({}),f=>f.empty.clips=list(f.empty.clips[0],{})]){
+    const f=fixture();f.call("arm");const clip=f.drop();change(f);
+    assert.equal(f.call("finish",{last:true}).ok,false);
+    assert.equal(f.empty.clips[0],clip);assert.equal(f.imports.length,0);f.restored();
+  }
+});
+test("never removes a clip that merely shares the filename",()=>{
+  const f=fixture();f.call("arm");const original=f.drop("/unrelated/NV_Duration_4567.mov");
+  f.call("finish",{last:true});assert.equal(f.empty.clips[0],original);assert.equal(f.imports.length,0);f.restored();
+});
+test("failed import restores all prior locks",()=>{
+  const f=fixture();f.call("arm");f.drop();f.seq.importMGT=()=>{throw Error("invalid graphic")};
+  assert.match(f.call("finish").error,/invalid graphic/);f.restored();
+});
+test("retry after unlock failure never imports twice",()=>{
+  const f=fixture();f.call("arm");f.drop();const unlock=f.video.setLocked;
+  f.video.setLocked=()=>{};assert.ok(f.call("finish").recovery);
+  assert.ok(f.call("status").owner);f.video.setLocked=unlock;
+  f.call("cancel");f.restored();assert.equal(f.imports.length,1);
 });

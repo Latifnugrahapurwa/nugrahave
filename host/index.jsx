@@ -341,95 +341,179 @@
     throw Error("Status kunci tidak dapat dibaca.");
   }
 
-  // Timeline coordinates are supplied by the Windows overlay. No file is
-  // handed to Premiere's drag handler. Validate again in the import call.
-  function frameOf(time,unit,up) {
-    var s=String(time && time.ticks);
-    if(!/^[0-9]+$/.test(s)) throw Error("Waktu tidak valid.");
-    var rem=0,q=0;
-    for(var i=0;i<s.length;i++){
-      rem=rem*10+Number(s.charAt(i));q=q*10+Math.floor(rem/unit);rem=rem%unit;
-    }
-    if(q>2147483647) throw Error("Waktu di luar jangkauan.");
-    return q+(up && rem ? 1 : 0);
-  }
-  function tickString(frame,unit) {
-    var s=String(frame),n=0,out="";
-    for(var i=s.length-1;i>=0;i--){
-      n+=Number(s.charAt(i))*unit;out=String(n%10)+out;n=Math.floor(n/10);
-    }
-    return n?String(n)+out:out;
-  }
-  function timelineTracks(tracks,unit) {
-    var out=[];
-    for(var i=0;i<tracks.numTracks;i++) {
-      var t=tracks[i],groups=[t.clips,t.transitions],spans=[];
-      if(t.id==null) throw Error("ID track tidak tersedia.");
-      for(var k=0;k<2;k++){
-        var items=groups[k];
-        if(!items || !(items.numItems>=0)) throw Error("Data track tidak lengkap.");
-        for(var j=0;j<items.numItems;j++){
-          var start=frameOf(items[j].start,unit,false),end=frameOf(items[j].end,unit,true);
-          if(end<=start)throw Error("Durasi klip tidak valid.");
-          spans.push([start,end]);
-        }
-      }
-      out.push({id:t.id,blocked:lockState(t)||!!t.isMuted(),spans:spans});
-    }
-    return out;
-  }
-  function room(track,x,y) {
-    if(!track || track.blocked) return false;
-    for(var i=0;i<track.spans.length;i++) {
-      var span=track.spans[i];
-      if(span[0]<y && x<span[1]) return false;
-    }
-    return true;
-  }
   function stamp(file) {
     var f=new File(file);
     if(!f.exists || !/\.mogrt$/i.test(file))throw Error("File MOGRT tidak tersedia.");
     return String(f.length)+"@"+String(f.modified.getTime());
   }
-  var pendingDrop=null;
-  $.global.nugrahaveCursor=function(payload) {
+  function emptyLane(track) {
+    return track.clips && track.clips.numItems === 0 &&
+      track.transitions && track.transitions.numItems === 0;
+  }
+
+  function singleProject() {
+    if (!app.projects || app.projects.numProjects !== 1)
+      throw Error("Buka hanya satu project untuk drag MOGRT.");
+    var seq = getActiveSequence();
+    if (!seq || !seq.sequenceID) throw Error("Aktifkan timeline tujuan.");
+    return seq;
+  }
+
+  function releaseLanes(session) {
+    var failed = [], names = [];
+    for (var i = session.changed.length - 1; i >= 0; i--) {
+      var ref = session.changed[i];
+      try {
+        if (ref.track.id !== ref.id) throw Error("Track berubah.");
+        if (lockState(ref.track)) ref.track.setLocked(0);
+        if (lockState(ref.track)) throw Error("Masih terkunci.");
+      } catch (_) { failed.push(ref); names.push(ref.label); }
+    }
+    session.changed = failed;
+    session.closed = true;
+    if (!failed.length) $.global.nugrahaveGuard = null;
+    return names.join(", ");
+  }
+
+  function sameSource(clip, file) {
     try {
-      var req=JSON.parse(payload),seq=getActiveSequence();
-      if(!seq)throw Error("Aktifkan Timeline.");
-      var unit=Number(seq.timebase),key=scope(seq);
-      if(!(unit>0 && unit<=254016000000 && unit===Math.floor(unit)))throw Error("Timebase tidak valid.");
-      var data={ok:true,key:key,unit:unit,head:frameOf(seq.getPlayerPosition(),unit,false),zero:seq.zeroPoint?frameOf({ticks:seq.zeroPoint},unit,false):0,count:seq.videoTracks.numTracks};
-      if(req.action==="read")return toJson(data);
-      if($.global.nugrahaveGuard)throw Error("Tutup sesi lama dan mulai ulang Premiere.");
-      if(req.action!=="arm" && (req.key!==key || req.unit!==unit))throw Error("Sequence berubah. Kalibrasi ulang.");
-      if(req.action==="arm"){
-        pendingDrop=null;
-        var len=Math.ceil(req.duration*254016000000/unit);
-        if(!(req.duration>0 && req.duration<=86400) || !(len>=1) || typeof req.audio!=="boolean" || !req.id)
-          throw Error("Metadata MOGRT tidak valid.");
-        data.video=timelineTracks(seq.videoTracks,unit);
-        data.audio=req.audio?timelineTracks(seq.audioTracks,unit):[];
-        data.frames=len;data.sound=req.audio;
-        pendingDrop={data:data,id:req.id,asset:req.asset,stamp:stamp(req.asset)};
-        return toJson(data);
+      var actual = clip.projectItem.getMediaPath();
+      return !!actual && new File(actual).fsName === new File(file).fsName;
+    } catch (_) { return false; }
+  }
+
+  function prepareLanes(session) {
+    var seq = singleProject(), sequences = app.project.sequences;
+    if (!sequences || !(sequences.numSequences > 0)) throw Error("Daftar sequence tidak tersedia.");
+    session.scope = scope(seq);
+    session.ids=[];
+    for(var z=0;z<seq.videoTracks.numTracks;z++) session.ids.push(seq.videoTracks[z].id);
+    session.allowed = {};
+    session.tracks = [];
+    session.audio = -1;
+    var candidates = [], visited = false;
+    for (var i = 0; i < sequences.numSequences; i++) {
+      var current = sequences[i], active = current.sequenceID === seq.sequenceID;
+      if (active) visited = true;
+      // A silent MOV has no audio. Only the destination needs audio isolation.
+      var sets = active ? [current.videoTracks,current.audioTracks] : [current.videoTracks];
+      for (var k = 0; k < sets.length; k++) {
+        var tracks = sets[k];
+        for (var t = 0; t < tracks.numTracks; t++) {
+          var track = tracks[t], empty = emptyLane(track), locked = lockState(track);
+          if (track.id == null) throw Error("ID track tidak tersedia.");
+          var label = current.name + " / " + (k ? "A" : "V") + (t+1);
+          if (active && empty && !locked && !track.isMuted()) {
+            if (k) session.audio = t;
+            else { session.allowed["v"+t] = track.id; candidates.push("V"+(t+1)); }
+          }
+          var ref = {track:track, id:track.id, label:label, protect:!empty};
+          session.tracks.push(ref);
+          if (!empty && !locked) {
+            if (!track.setLocked) throw Error("Track.setLocked tidak tersedia pada host.");
+            ref.change = true;
+          }
+        }
       }
-      var job=pendingDrop;
-      if(req.action!=="drop" || !job || job.id!==req.id)throw Error("Drag tidak aktif.");
-      pendingDrop=null;
-      var old=job.data,x=req.frame,y=x+old.frames,v=req.v,a=req.a;
-      if(old.key!==key || old.unit!==unit || old.head!==data.head || old.zero!==data.zero || job.stamp!==stamp(job.asset) ||
-         !(x>=0 && x===Math.floor(x) && y<=2147483647) || !(v>=0 && v===Math.floor(v)) ||
-         !(a>=0 && a===Math.floor(a)) || (!old.sound && a!==0))throw Error("Target atau aset berubah.");
-      var video=timelineTracks(seq.videoTracks,unit),audio=old.sound?timelineTracks(seq.audioTracks,unit):[];
-      if(toJson(video)!==toJson(old.video) || toJson(audio)!==toJson(old.audio))
-        throw Error("Timeline berubah. Seret ulang.");
-      if(!room(video[v],x,y) || (old.sound && !room(audio[a],x,y)))throw Error("Benturan. Drop dibatalkan.");
-      var startTicks=tickString(x,unit);
-      var result=seq.importMGT(job.asset,startTicks,v,a);
-      if(!result || String(result.start.ticks)!==startTicks || frameOf(result.end,unit,true)>y)
-        throw Error("Hasil impor berbeda dari metadata. Periksa Timeline dan Undo Premiere.");
-      return toJson({ok:true,placed:true,video:v+1,frame:x});
-    } catch(e){return toJson({ok:false,error:e.toString()});}
+    }
+    if (!visited || !session.ids.length || (session.sound && session.audio < 0))
+      throw Error("Siapkan satu track video dan satu audio kosong, aktif dan tidak terkunci.");
+    if(!candidates.length)candidates.push("atas V"+session.ids.length);
+    if(session.sound)session.audioId = seq.audioTracks[session.audio].id;
+    else session.audio=0;
+    for (var j = 0; j < session.tracks.length; j++) {
+      var item = session.tracks[j];
+      if (item.change) {
+        session.changed.push(item);
+        item.track.setLocked(1);
+      }
+    }
+    checkLanes(session);
+    for (var n = 0; n < session.tracks.length; n++) {
+      var refCheck = session.tracks[n];
+      if (!refCheck.protect && !emptyLane(refCheck.track))
+        throw Error("Isi timeline berubah selama pemeriksaan.");
+    }
+    return {ok:true, lanes:candidates.join(", "), changed:session.changed.length, name:String(seq.name)};
+  }
+
+  function checkLanes(session) {
+    var seq = singleProject();
+    if (scope(seq) !== session.scope || session.closed) throw Error("Sequence atau sesi berubah.");
+    for (var i = 0; i < session.tracks.length; i++) {
+      var ref = session.tracks[i];
+      if (ref.track.id !== ref.id || (ref.protect && !lockState(ref.track)))
+        throw Error("Kunci atau struktur track berubah.");
+    }
+    var count=session.ids.length;
+    if(seq.videoTracks.numTracks<count || seq.videoTracks.numTracks>count+1)throw Error("Struktur video berubah.");
+    for(var v=0;v<count;v++){
+      if(seq.videoTracks[v].id!==session.ids[v] || (seq.videoTracks.numTracks>count && seq.videoTracks[count].id===session.ids[v]))
+        throw Error("Urutan track berubah.");
+    }
+    if(!session.sound)return seq;
+    var audio = seq.audioTracks[session.audio];
+    if (!audio || audio.id !== session.audioId || lockState(audio) || audio.isMuted() || !emptyLane(audio))
+      throw Error("Track audio tidak lagi kosong.");
+    return seq;
+  }
+
+  function finishCursor(session) {
+    var seq = checkLanes(session), hit = null;
+    for (var v = 0; v < seq.videoTracks.numTracks; v++) {
+      var track = seq.videoTracks[v];
+      if (track.id==null || (v!==session.ids.length && session.allowed["v"+v] !== track.id) || lockState(track) || track.isMuted()) continue;
+      if (track.clips.numItems !== 1 || track.transitions.numItems !== 0) continue;
+      var clip = track.clips[0];
+      if (!sameSource(clip, session.file)) continue;
+      if (hit) throw Error("Lebih dari satu penanda. Periksa timeline.");
+      hit = {clip:clip, track:track, index:v, ticks:String(clip.start.ticks)};
+    }
+    if (!hit) return {ok:false,waiting:true};
+    if (!/^[0-9]+$/.test(hit.ticks)) throw Error("Posisi drop tidak valid.");
+    // Never ripple, delete a bin, remove an unrelated item, or guess a time.
+    hit.clip.remove(false,false);
+    if (!emptyLane(hit.track)) throw Error("Penanda tidak dapat dilepas.");
+    if (!(new File(session.asset)).exists) throw Error("File MOGRT tidak ditemukan.");
+    checkLanes(session);
+    if(seq.videoTracks[hit.index].id!==hit.track.id || lockState(hit.track) || hit.track.isMuted() || !emptyLane(hit.track) ||
+        stamp(session.asset)!==session.stamp) throw Error("Target atau MOGRT berubah.");
+    var item = seq.importMGT(session.asset, hit.ticks, hit.index, session.audio);
+    if (!item) throw Error("Premiere gagal mengimpor MOGRT.");
+    if (String(item.start.ticks) !== hit.ticks || hit.track.clips.numItems !== 1 ||
+        hit.track.clips[0].nodeId !== item.nodeId)
+      throw Error("Premiere menempatkan grafik di posisi berbeda. Periksa timeline sebelum mengulang.");
+    return {ok:true,placed:true,video:hit.index+1,ticks:hit.ticks,seconds:item.start.seconds};
+  }
+
+  $.global.nugrahaveCursor = function (payload) {
+    var session = $.global.nugrahaveGuard, result, req;
+    try { req = JSON.parse(payload); }
+    catch (_) { return toJson({ok:false,error:"Permintaan drag tidak valid."}); }
+    if (req.action === "status") return toJson({ok:true,owner:session ? session.id : ""});
+    if (req.action === "arm") {
+      if (session) return toJson({ok:false,error:"Pulihkan sesi drag sebelumnya dahulu."});
+      if (!/^[0-9a-f]{24}$/.test(req.id) || !/\.mogrt$/i.test(req.asset) ||
+          !(new File(req.asset)).exists || !(new File(req.file)).exists ||
+          typeof req.sound!=="boolean" || !/^NV_Duration_[0-9]+\.mov$/.test(new File(req.file).name))
+        return toJson({ok:false,error:"Berkas drag tidak valid."});
+      session = {id:req.id,asset:req.asset,file:req.file,changed:[]};
+      $.global.nugrahaveGuard = session;
+      try { session.sound=req.sound;session.stamp=stamp(req.asset);return toJson(prepareLanes(session)); }
+      catch (e) { result = {ok:false,error:e.toString()}; }
+    } else {
+      if (!session || session.id !== req.id) return toJson({ok:false,error:"Sesi drag tidak cocok."});
+      try {
+        if (req.action === "finish") {
+          result = finishCursor(session);
+          if (result.waiting && !req.last) return toJson(result);
+          if (result.waiting) result = {ok:false,error:"Drop dibatalkan atau penanda tidak ditemukan. Periksa Timeline dan Project."};
+        } else result = {ok:true,cancelled:true};
+      } catch (err) { result = {ok:false,error:err.toString()}; }
+    }
+    var failed = releaseLanes(session);
+    if (failed) result.recovery = failed;
+    return toJson(result);
   };
 
   function scope(seq) {

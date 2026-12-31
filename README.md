@@ -1,11 +1,11 @@
-# Nugrahave 14.5.0
+# Nugrahave 14.6.0
 
 Panel CEP untuk Premiere Pro. Manifest menargetkan Premiere 22+ dengan CSXS 11+. Verifikasi versi Premiere yang dipakai sebelum menggunakan panel pada project produksi.
 
 ## Memasang pembaruan
 
 1. Tutup Premiere. Cadangkan project dan folder data Nugrahave di AppData.
-2. Ekstrak ZIP di root repository berbasis commit `c618dfd` (14.1.1) atau patch 14.2.0 sampai 14.4.1. Timpa berkas yang sama dan pertahankan berkas lain.
+2. Ekstrak ZIP ke root repository versi 14.5.0 (commit `77ebce0`). Timpa file yang sama dan pertahankan file lainnya.
 3. Untuk GitHub, commit isi hasil ekstraksi termasuk .github/workflows. ZIP ini hanya berisi perubahan. Di Windows, bila sudah memakai junction ke folder tersebut, buka lagi Premiere. Untuk instalasi pengembangan pertama, jalankan Install-Nugrahave.bat. Di macOS gunakan `sh install-mac.command` (belum diuji).
 4. Buka Window → Extensions → Nugrahave. Uji pada salinan project dahulu.
 
@@ -13,9 +13,9 @@ Skrip instalasi pengembangan mengaktifkan PlayerDebugMode. Installer Inno Window
 
 ## Seret dari Browse
 
-- **Drag MOGRT di Windows (eksperimental)** · Seret kartu ke Timeline asli. Panel membaca tampilan saat drag dan membatalkan drop jika target tidak terbaca. [Panduan dan batas deteksi](DRAG-14.1.md).
+- **Drag MOGRT dengan preview media Premiere** · Tekan kartu hingga biru dan seret ke track video kosong. Premiere menangani drag MOV sementara. Setelah drop, panel memasang MOGRT di titik yang sama. [Cara kerja dan batas](DRAG-14.1.md).
 - **Browse** · Gunakan ikon kiri pencarian untuk menyembunyikan folder. Slider mengatur ukuran kartu. Tombol + tetap memasang di playhead. Drag langsung tidak meminta konfirmasi dan tidak memakai kotak drop.
-- **MP4/MOV** · Seret langsung ke Premiere atau klik ganda untuk impor ke bin. Drag video mengikuti perilaku Premiere dan dapat menimpa klip. Gunakan area kosong untuk video beserta audionya. Perlindungan benturan overlay hanya untuk MOGRT.
+- **MP4/MOV** · Seret langsung ke Premiere atau klik ganda untuk impor ke bin. Drag video mengikuti perilaku Premiere dan dapat menimpa klip. Gunakan area kosong untuk video beserta audionya. Perlindungan dengan kunci track hanya untuk MOGRT.
 - Uji dahulu pada sequence duplikat. AUDIT-14.0.1.md adalah catatan versi sebelumnya.
 
 ## Fitur v14

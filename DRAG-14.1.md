@@ -1,18 +1,11 @@
-# Nugrahave 14.5.0 · Drag langsung ke Timeline
+# 14.6 · Seret ke Timeline
 
-Seret thumbnail MOGRT dari Browse ke Timeline aktif. Saat blok ungu muncul, periksa nomor track dan rentang waktu sebelum melepas. Blok merah menandakan benturan atau track nonaktif. Tekan Esc untuk membatalkan. Tidak ada langkah pemetaan manual dan tidak ada perpindahan sequence.
+Tekan thumbnail hingga bingkainya biru, seret ke track video kosong yang disebut pada status dan lepaskan. Jika semua track sudah berisi, coba area di atas track paling atas jika versi Premiere mendukung penambahan track saat drop. Esc membatalkan. Gunakan satu project dengan sequence aktif. Uji pada salinan dahulu.
 
-## Apa yang diperiksa
+Premiere menerima MOV Photo-JPEG tanpa suara melalui drag file CEP. Panjang media dibuat dari metadata MOGRT hingga ketelitian milidetik. Premiere menentukan bayangan klip, pembulatan frame, snapping dan waktu drop. Panel membaca posisi aktual dalam ticks, melepas hanya klip MOV yang cocok tanpa ripple lalu memanggil importMGT di posisi itu. Preview menunjukkan panjang klip, bukan animasi grafik final. Tidak ada overlay Windows, pembacaan layar, kalibrasi atau pergantian sequence.
 
-- Panel membaca durasi serta informasi audio dari definition.json. Durasi dibulatkan ke atas ke frame sequence. Klip dan transisi pada track tujuan diperiksa sepanjang rentang ini. MOGRT tanpa audio tidak perlu track audio kosong. Untuk template bersuara panel mencari satu celah audio. Metadata tidak lengkap atau bertentangan membatalkan drag.
-- Posisi horizontal mengikuti piksel kursor dan dibulatkan ke frame terdekat. Baris status Browse menyatakan awal dan akhir relatif terhadap awal sequence dalam detik, serta durasi. Tanda > berarti akhir blok berada di luar rentang tampilan. Pada zoom jauh satu piksel dapat mewakili beberapa frame.
-- Drop dibatalkan jika panel tidak bisa menentukan posisi, preview belum tampil, titik pelepasan berbeda dari preview terakhir, atau data sasaran berubah. Pemeriksaan diulang sebelum impor. Jika durasi aktual berbeda dari metadata, peringatan dapat muncul setelah impor. Tidak ada rollback otomatis. Periksa hasil dan gunakan Undo Premiere jika perlu.
-- Drag MP4/MOV memakai mekanisme Premiere tanpa pencegahan benturan MOGRT. Klip video dan audio bisa tertimpa. Klik ganda mengimpor video ke bin.
+Track video berisi di semua sequence dan track audio berisi di sequence aktif dikunci sementara. Jangan mengubah kunci, berpindah tab atau memakai modifier selama drag. Track video harus kosong sepanjang sequence termasuk transisi. Panel tidak bisa menolak benturan sebelum Premiere meletakkan MOV di track yang tidak dikunci. Template tanpa suara dapat dipasang saat audio penuh. Template bersuara membutuhkan satu track audio kosong. Metadata tidak lengkap atau durasi di luar 1/120 hingga 300 detik membatalkan drag.
 
-## Lingkup deteksi otomatis
+File MOV cache ada di folder data Nugrahave/drag-media dan dapat tetap muncul di Project. Jangan menghapus sumber selama masih dirujuk project. Jika penggantian terputus, periksa Timeline dan gunakan Clear hanya pada NV_Duration yang tertinggal. Bila muncul Pulihkan kunci, gunakan setelah drag berakhir. Jika Premiere ditutup paksa, periksa gembok di tiap sequence. Impor dan pelepasan merupakan operasi terpisah dan Undo dapat memerlukan beberapa langkah.
 
-Versi uji ini menargetkan Windows 10/11 dengan Windows PowerShell 5.1, .NET Framework dan izin menjalankan Add-Type. Helper dimuat saat mouse memasuki kartu. Saat menyeret, helper membaca piksel area jendela Premiere yang terlihat di monitor kursor. Data gambar diproses di memori lokal tanpa disimpan ke disk atau diunggah. Area ruler dan label diperiksa kembali saat mouse dilepas.
-
-Pengenalan dirancang untuk tema gelap seperti screenshot contoh, ruler timecode standar dengan minimal empat angka waktu berjarak teratur, garis playhead biru terlihat dan seluruh track video terlihat dengan garis pemisah jelas, V1 ringkas dan pembatas audio terlihat. Posisi terukur dapat meleset. Track yang tidak terlihat, label tersembunyi, pemutaran aktif, drop-frame, skala layar berbeda, atau beberapa monitor dapat menggagalkan pembacaan. Pada posisi yang sudah bebas, panel dapat merapatkan awal grafik ke playhead atau tepi celah dalam lima piksel. Ini terpisah dari snapping Premiere. Jika deteksi gagal, gunakan + untuk metode playhead. Drag MOGRT di macOS belum tersedia.
-
-Uji dahulu pada salinan project dengan dua klip yang menyisakan celah. Periksa kedua batas celah, audio penuh, transisi, gembok, Esc, perubahan tampilan dan posisi grafik setelah impor. Pengujian lokal menggunakan simulasi dan pembacaan screenshot. Overlay belum diuji langsung di Premiere Windows.
+Tes simulasi dan dekode media belum memverifikasi perilaku versi Premiere terpasang. Periksa posisi, durasi, pembatalan dan gembok pada project uji.

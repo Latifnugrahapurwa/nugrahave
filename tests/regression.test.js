@@ -350,38 +350,6 @@ test("filtered tree and grid agree, narrow panel and grid remain bounded",t=>{
   }
 });
 
-function mapped(t){
-  const run=dragFixture(t);
-  run(`const map={points:[{x:200,frame:0},{x:800,frame:300}],edges:[900,875,820],unit:8467200000,key:"seq",count:2};
-    const info={ok:true,frames:30,unit:map.unit,count:2,video:[{spans:[[0,100],[130,200]]},{spans:[]}],sound:false};
-    const calls=[],writes=[],card={isConnected:true,classList:{add(){},remove(){}},addEventListener(){}};
-    timelineMap=map;overlayReady=async()=>{};overlay={proc:{stdin:{write:s=>writes.push(s)}}};
-    mogrtInfo=()=>({drop:{duration:1,audio:false}});
-    cursorCall=async req=>{calls.push(req);return req.action==="arm"?info:{placed:true,video:1,frame:req.frame}};
-    const press={button:0,detail:1,target:{closest:()=>null}}`);
-  return run;
-}
-test("overlay spans and tracks follow their actual calibrated heights",t=>{
-  const run=mapped(t);
-  assert.equal(run("estimate(map,info,400,880).frame"),100);
-  assert.match(run("estimate(map,info,400,880).paint"),/^400 875 60 25 1/);
-  assert.match(run("estimate(map,info,402,880).paint"),/BENTURAN VIDEO/);
-  assert.equal(run("estimate(map,info,402,850).v"),1);
-  assert.equal(run("estimate(map,info,401,875)"),null);
-  assert.equal(run("estimate(map,info,900,880)"),null);
-  assert.match(run("info.sound=true;info.audio=[{spans:[[0,300]]}];estimate(map,info,400,880).paint"),/AUDIO/);
-});
-for(const variant of ["valid","red","cancel","outside","moved","no paint"])test("overlay release "+variant,async t=>{
-  const run=mapped(t);
-  await run("pressCard(press,card,graphic)");
-  const x=variant==="red"?402:400;
-  await run("handlePointer(cursorJob,'move',["+x+",880])");
-  if(variant!=="no paint")await run("handlePointer(cursorJob,'painted',[1])");
-  if(variant==="cancel")await run("handlePointer(cursorJob,'cancel',[])");
-  else await run("handlePointer(cursorJob,'up',["+(variant==="outside"?40:variant==="moved"?404:x)+",880])");
-  assert.equal(run("calls.map(x=>x.action).join()"),variant==="valid"?"arm,drop":"arm");
-  assert.ok(run("!cursorJob && !Object.keys(payloads).length"));
-});
 test("missing and inconsistent metadata do not enable drag",t=>{
   const run=dragFixture(t);
   run(`let src={duration:{scale:30,value:121},hasaudio:false};
@@ -391,54 +359,42 @@ test("missing and inconsistent metadata do not enable drag",t=>{
   assert.equal(run("infoCache.clear();defs.id={...src,hasaudio:true};mogrtInfo(graphic.assetPath).drop"),undefined);
   assert.equal(run("infoCache.clear();defs={en:{duration:src.duration}};mogrtInfo(graphic.assetPath).drop"),undefined);
 });
-test("Browse no longer exposes setup or drag switches",()=>{
-  assert.doesNotMatch(read("client/index.html"),/mapTimeline|nativeVideo|Kalibrasi|nativeSwitch/);
-  assert.doesNotMatch(read("client/TimelineOverlay.cs"),/RowClick|FinishRows|shield/);
-});
-test("auto reader uses the ruler, playhead and video divider with no manual points",()=>{
-  const detect=new Function(read("client/timeline.js")+";return detectTimeline")();
-  const w=900,h=220,d=Buffer.alloc(w*h,30),set=(x,y,p)=>{d[y*w+x]=p;};
-  const glyph=(x,y,width,rows)=>rows.forEach((r,j)=>{
-    for(let i=0;i<width;i++)if(r&(1<<(width-1-i)))set(x+i,y+j,180);
-  });
-  const zero=[14,27,17,17,17,17,27,14],five=[15,24,24,30,3,1,19,30];
-  const one=[12,28,4,4,4,4,4,31],two=[30,3,1,2,4,8,16,31];
-  for(let n=0;n<6;n++){
-    const x=250+n*100;
-    for(let j=0;j<11;j++)set(x,30+j,135);
-    const digits=[zero,zero,[zero,one,two][Math.floor(n/2)],n%2?five:zero,zero,zero];
-    [-11,-5,4,10,19,25].forEach((dx,i)=>glyph(x+dx,19,5,digits[i]));
-  }
-  for(let y=30;y<39;y++)for(let x=470;x<=480;x++)set(x,y,255);
-  for(let y=39;y<180;y++)set(475,y,250);
-  for(let i=0;i<3;i++){
-    glyph(62,146-i*17,7,[99,34,34,54,20,28,28,8]);
-    glyph(69,146-i*17,5,i?two:[0,12,12,4,4,4,4,14]);
-  }
-  for(const y of [108,125,142])for(let x=0;x<210;x++)set(x,y,49);
-  for(let y=159;y<162;y++)for(let x=0;x<210;x++)set(x,y,49);
-  const info={head:675,unit:4233600000,count:3};
-  const result=detect(d,w,h,0,0,info);
-  assert.deepEqual(result.edges,[159,142,125,108]);
-  assert.equal(result.points[0].frame,0);assert.equal(result.points[1].frame,1500);
-  assert.equal(detect(d,w,h,0,0,{...info,head:55}),null);
-  d.fill(30,159*w,162*w);
-  assert.equal(detect(d,w,h,0,0,info),null);
-});
 test("MOGRT Add validates and imports without confirmation",async t=>{
   const run=dragFixture(t);
   await run('window.confirm=()=>{throw Error("dialog")};applyPreset(graphic)');
   assert.equal(run("scripts.length"),2);
 });
-test("snap to visible gap edge but never correct a collision into a valid drop",t=>{
-  const run=mapped(t);
-  run("info.head=0;info.frames=20");
-  assert.equal(run("estimate(map,info,404,880).frame"),100);
-  assert.equal(run("estimate(map,info,398,880).ok"),false);
+function nativeFixture(t){
+  const run=dragFixture(t);
+  run(`const calls=[],handlers={},card={isConnected:true,closest:()=>null,classList:{add(){},remove(){}},addEventListener:(k,v)=>handlers[k]=v};
+    dragEvent.target=card;const press={button:0,detail:1,target:card};
+    mogrtInfo=()=>({drop:{duration:4.567,audio:false}});
+    window.confirm=()=>{throw Error("dialog")};
+    cursorCall=async req=>{calls.push(req.action);return {ok:true,lanes:"V3",placed:req.action==="finish",seconds:5,video:3}};
+    attachDrag(card,graphic)`);
+  return run;
+}
+test("one native file drag from card and one replacement without a dialog",async t=>{
+  const run=nativeFixture(t);
+  await run("handlers.mousedown(press)");
+  run("handlers.dragstart(dragEvent)");
+  assert.ok(run("card.draggable && cursorJob.phase==='drag'"));
+  assert.match(run('payloads["com.adobe.cep.dnd.file.0"]'),/NV_Duration_4567\.mov$/);
+  await run("const done=cursorJob.done;handlers.dragend();done");
+  assert.equal(run("calls.join()"),"arm,finish");
+  assert.equal(run("usageOf(graphic).count"),1);
 });
-test("mixed height timeline reproduces the nine-track layout at 60 fps",t=>{
-  const run=mapped(t);
-  run("map.points=[{x:264,frame:0},{x:1080,frame:1200}];map.edges=[910,892,875,858,841,824,807,790,773,733];info.head=159;info.frames=274;info.video=Array.from({length:9},()=>({spans:[]}))");
-  assert.match(run("estimate(map,info,400,782).paint"),/^400 773 186 17 1 .*V8/);
-  assert.equal(run("estimate(map,info,400,750).v"),8);
+test("early drag exports no media and recovers after a delayed reply",async t=>{
+  const run=nativeFixture(t);
+  run(`let reply;const first=cursorCall;cursorCall=req=>req.action==="arm"?new Promise(r=>reply=r):first(req);
+    const pending=handlers.mousedown(press);handlers.dragstart(dragEvent)`);
+  assert.ok(run("dragEvent.cancelled && !Object.keys(payloads).length"));
+  await run('reply({ok:true,lanes:"V2"});pending');
+  assert.ok(run('!cursorJob && calls.join()==="cancel"'));
+});
+test("video duration is encoded in the MOV; no overlay or screen capture",t=>{
+  const run=nativeFixture(t);
+  assert.equal(run('const b=nativeMovie(4.567);b.readUInt32BE(b.indexOf("mvhd")+20)'),4567);
+  assert.throws(()=>run("nativeMovie(0)"));
+  assert.doesNotMatch(read("client/cursor.js")+read("client/timeline.js")+read("client/TimelineOverlay.cs"),/CopyFromScreen|detectTimeline|powershell|GetAsyncKeyState/i);
 });

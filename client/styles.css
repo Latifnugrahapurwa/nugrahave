@@ -317,3 +317,5 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .topbar-actions > button + button { margin-left:5px; }
 .preset-grid .card { -webkit-user-select:none; user-select:none; }
 .preset-grid .card img,.preset-grid .card video { -webkit-user-drag:none; }
+#cursorBox:not([hidden]) { padding:8px; color:#ffc478; font-size:12px; }
+#cursorStop { margin:4px; }
