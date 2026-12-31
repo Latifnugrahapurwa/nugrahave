@@ -27,6 +27,7 @@
   document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => setTimeout(register, 0)));
 
   document.addEventListener("keydown", (e) => {
+    if (!document.getElementById("toolBox").hidden) return;
     if (!e.ctrlKey || !panelEffectsEl.classList.contains("active")) return;
     const key = e.key.toLowerCase();
     if (key !== "z" && key !== "y") return;

@@ -154,3 +154,33 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .preset-grid .card-footer { flex: 0 0 28px; min-width: 0; }
 .preset-grid .card-title { text-overflow: ellipsis; }
 .pane-header { flex-wrap: wrap; height: auto; gap: 4px; }
+#collection,.studioInput,#toolBox button { background:#303236; color:#e4e8ed; border:1px solid #494d53; border-radius:4px; padding:6px 8px; font-size:11px; min-width:0; }
+#collection { margin:0 8px 6px; }
+.star { font-size:17px; color:#ffcb63; cursor:pointer; padding:0 3px; border:none; background:transparent; line-height:1; }
+.styleLaunch { margin:6px 10px; text-align:left; color:#87c4ff; }
+#toolBox { position:fixed; top:38px; bottom:26px; left:0; right:0; z-index:30; background:#1b1d20; display:flex; flex-direction:column; }
+#toolBox[hidden] { display:none; }
+.toolNav { display:flex; gap:4px; padding:9px; border-bottom:1px solid #35383c; }
+#closeTool { margin-left:auto; }
+#toolBox button { cursor:pointer; }
+#toolBox button:hover { background:#41464c; }
+#toolBox button.on { background:#1663aa; border-color:#3287d8; color:white; }
+#workArea { padding:12px; overflow:auto; font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+#workArea h3 { font-size:13px; margin:4px 0 8px; color:white; }
+#workArea p { color:#b9bec6; margin:6px 0 10px; white-space:pre-wrap; }
+#workArea label { display:block; padding:4px; cursor:pointer; }
+#workArea input[type=checkbox] { vertical-align:middle; margin-right:6px; }
+.studioRow { display:flex; gap:5px; flex-wrap:wrap; margin:6px 0 12px; align-items:center; }
+.studioInput { flex:1; width:100%; }
+#workArea progress { width:100%; accent-color:#2992ff; }
+#workArea .logLine { padding:6px 0; border-bottom:1px solid #333; font-size:11px; }
+@media(max-width:480px) {
+  .sidebar { width:36%; min-width:112px; }
+  .tab { padding:0 5px; }
+  .topbar,.topbar-actions,.tabs { gap:3px; }
+  .topbar { padding:0 4px; }
+  .adobe-prop-header { flex-wrap:wrap; height:auto; gap:4px; }
+  .prop-row { grid-template-columns:minmax(60px,32%) minmax(0,1fr) auto; }
+}
+.statusbar { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; height:26px; }
+#toolBox button:disabled { opacity:0.55; cursor:wait; }

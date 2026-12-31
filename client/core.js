@@ -36,6 +36,8 @@ const ALLOWED_EXT = new Set([".mogrt", ".mp4", ".mov"]);
 
 function setStatus(msg) {
   statusBarEl.textContent = msg;
+  statusBarEl.title = msg;
+  if (typeof recordEvent === "function") recordEvent(msg);
 }
 
 function switchTab(name) {

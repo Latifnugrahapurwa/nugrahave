@@ -17,7 +17,8 @@ function renderSidebarAndGrid() {
   activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "All Presets" : selectedFolder;
   activeFolderCountEl.textContent = `${filtered.length} items`;
 
-  gridItems = filtered;
+  gridItems = collectionItems(filtered);
+  activeFolderCountEl.textContent = gridItems.length + " items";
   presetListEl.scrollTop = 0;
   drawGrid(true);
 }
@@ -101,6 +102,17 @@ function drawGrid(force = false) {
     footer.innerHTML = `<span class="card-title">${esc(preset.name)}</span>`;
 
     card.appendChild(previewBox);
+    const star = document.createElement("button");
+    star.className = "star";
+    star.title = "Favorit";
+    star.textContent = usageOf(preset).star ? "★" : "☆";
+    star.addEventListener("dblclick", e => e.stopPropagation());
+    star.addEventListener("click", e => {
+      e.stopPropagation();
+      changeUsage(preset,true);
+      drawGrid(true);
+    });
+    footer.appendChild(star);
     card.appendChild(footer);
     presetListEl.appendChild(card);
   });
@@ -175,6 +187,6 @@ importBtnEl.addEventListener("click", () => {
     cancelImport = false;
     importBtnEl.textContent = "Batal";
     try { await importFolder(); }
-    finally { importBtnEl.textContent = "+ Import Folder"; }
+    finally { importBtnEl.textContent = "+ Folder"; }
   });
 });

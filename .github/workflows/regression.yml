@@ -13,3 +13,21 @@ jobs:
       - run: |
           for file in client/*.js host/index.jsx; do node --check < "$file"; done
           node --test tests/regression.test.js
+  installer:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile development installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+          }
+          & $compiler Nugrahave-Installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nugrahave-v14-Windows-development
+          path: Output/Nugrahave-Setup-v14.0.0.exe
+          if-no-files-found: error

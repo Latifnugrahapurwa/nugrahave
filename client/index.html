@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nugrahave 13.5</title>
+  <title>Nugrahave 14.0</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -14,7 +14,8 @@
       <button id="tabFx" class="tab" role="tab">Effects</button>
     </div>
     <div class="topbar-actions">
-      <button id="importBtn" class="btn btn-primary">+ Import Folder</button>
+      <button id="toolsBtn" class="btn">Tools</button>
+      <button id="importBtn" class="btn btn-primary">+ Folder</button>
     </div>
   </header>
 
@@ -24,6 +25,10 @@
         <div class="search-wrap">
           <input id="searchInput" type="search" placeholder="Cari preset..." />
         </div>
+        <select id="collection" aria-label="Koleksi">
+          <option value="all">Semua preset</option><option value="star">★ Favorit</option>
+          <option value="recent">Terakhir dipakai</option><option value="frequent">Sering dipakai</option>
+        </select>
         <nav id="folderNav" class="folder-nav"></nav>
       </aside>
       <main class="preview-pane">
@@ -48,6 +53,7 @@
         <button id="refreshBtn" class="btn btn-ghost">Sync</button>
       </div>
     </div>
+    <button class="btn styleLaunch" id="stylesBtn">Preset parameter · Batch edit</button>
     <div id="effectsContainer" class="adobe-prop-scroll"></div>
   </section>
 
@@ -60,6 +66,14 @@
     <div id="fxGrid" class="fx-grid"></div>
   </section>
 
+  <section id="toolBox" hidden aria-label="Nugrahave Tools">
+    <div class="toolNav">
+      <button data-page="styles">Gaya</button><button data-page="queue">Antrean</button>
+      <button data-page="library">Library</button><button data-page="diag">Log</button>
+      <button id="closeTool" aria-label="Tutup">×</button>
+    </div>
+    <div id="workArea"></div>
+  </section>
   <footer id="statusBar" class="statusbar">Siap.</footer>
 
   <script src="./CSInterface.js"></script>
@@ -70,6 +84,7 @@
   <script src="./browser.js"></script>
   <script src="./editor.js"></script>
   <script src="./aerender.js"></script>
+  <script src="./studio.js"></script>
   <script src="./main.js"></script>
   <script src="./scrub.js"></script>
   <script src="./history.js"></script>

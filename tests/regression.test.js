@@ -53,7 +53,11 @@ test("external property changes are preserved",()=>{
 test("occupied or locked tracks prevent import",()=>{
   const h=setup(); let calls=0;
   h.seq.importMGT=()=>{ calls++; return {}; };
-  const add=()=>JSON.parse(h.api.nugrahaveApplyPreset('{"assetPath":"demo.mogrt"}')).ok;
+  const add=()=>{
+    const assetPath="demo.mogrt";
+    const {token}=JSON.parse(h.api.nugrahaveApplyPreset(JSON.stringify({assetPath,preview:true})));
+    return JSON.parse(h.api.nugrahaveApplyPreset(JSON.stringify({assetPath,token}))).ok;
+  };
   h.clip.end={seconds:2}; assert.equal(add(),false);
   h.clip.end.seconds=1; h.seq.audioTracks[0].isLocked=()=>true;
   assert.equal(add(),false); assert.equal(calls,0);
@@ -155,4 +159,111 @@ test("metadata and thumbnails in optional legacy fixtures",t=>{
     }
   }
   check(root);
+});
+
+function styleSetup() {
+  const h=setup();
+  let second=23;
+  const prop={displayName:"Scale",getValue:()=>second,setValue:v=>{second=v;}};
+  const other={name:"Other",mediaType:"Video",nodeId:"other",
+    components:list({displayName:"Motion",properties:list(prop)})};
+  h.seq.videoTracks=list(track(h.clip,other));
+  h.seq.getSelection=()=>[h.clip,other];
+  function style(action,fields,token) {
+    return JSON.parse(h.api.nugrahaveStyle(JSON.stringify({action,fields,token})));
+  }
+  const fields=style("capture").fields;
+  fields[0].value=66;
+  return {...h,other,second:prop,fields,style,preview:()=>style("preview",fields),
+    apply:token=>style("apply",fields,token)};
+}
+test("batch style changes two clips and one Undo restores both",()=>{
+  const h=styleSetup(), plan=h.preview();
+  assert.equal(plan.matched,2);
+  assert.equal(h.apply(plan.token).count,2);
+  assert.equal(h.prop.getValue(),66); assert.equal(h.second.getValue(),66);
+  assert.ok(h.history()); assert.equal(h.prop.getValue(),10); assert.equal(h.second.getValue(),23);
+  assert.ok(h.history("redo")); assert.equal(h.second.getValue(),66);
+});
+test("skip animated or mismatched fields and refuse stale plan",()=>{
+  const h=styleSetup(), plan=h.preview();
+  h.second.isTimeVarying=()=>true;
+  assert.equal(h.preview().matched,1);
+  assert.equal(h.apply(plan.token).ok,false);
+  assert.equal(h.prop.getValue(),10);
+  h.second.isTimeVarying=()=>false; h.second.displayName="Opacity";
+  assert.equal(h.preview().skipped,1);
+});
+test("second setter failure rolls back first",()=>{
+  const h=styleSetup();
+  h.second.setValue=()=>{};
+  assert.equal(h.apply(h.preview().token).ok,false);
+  assert.equal(h.prop.getValue(),10); assert.equal(h.history(),false);
+});
+test("font size preset retains target text",()=>{
+  const h=styleSetup();
+  const raw=(txt,size)=>JSON.stringify({textEditValue:txt,fontSizeEditValue:[size]});
+  h.prop.displayName=h.second.displayName="Source Text";
+  h.prop.setValue(raw("Intro",32)); h.second.setValue(raw("Other",19));
+  const fields=h.style("capture").fields;
+  const plan=h.style("preview",fields);
+  assert.equal(plan.count,1);
+  assert.ok(h.style("apply",fields,plan.token).ok);
+  assert.deepEqual(JSON.parse(h.second.getValue()),JSON.parse(raw("Other",32)));
+});
+test("reject changed playhead after placement preview",()=>{
+  const h=setup(); h.clip.end={seconds:0};
+  let calls=0; h.seq.importMGT=()=>{calls++;return {};};
+  const plan=JSON.parse(h.api.nugrahaveApplyPreset('{"preview":true,"assetPath":"x.mogrt"}'));
+  h.seq.getPlayerPosition=()=>({seconds:2,ticks:"456"});
+  assert.equal(JSON.parse(h.api.nugrahaveApplyPreset(JSON.stringify({assetPath:"x.mogrt",token:plan.token}))).ok,false);
+  assert.equal(calls,0);
+});
+test("persistent stars and usage sorting",t=>{
+  const {run}=panel(t);
+  run('const a={id:"one"},b={id:"two"}; changeUsage(a,true);changeUsage(b,false);changeUsage(b,false);changeUsage(a,false)');
+  assert.ok(run('readJsonSafe(studioFile,{}).usage["id:one"].star'));
+  assert.equal(run('el("collection").value="frequent";collectionItems([a,b])[0].id'),"two");
+  assert.equal(run('el("collection").value="star";collectionItems([a,b]).length'),1);
+});
+test("render queue deduplicates, pauses and retries failed items",async t=>{
+  const {run}=panel(t);
+  run(`findAerender=()=>"mock";const calls=[]; allPresets=[{id:1},{id:2}];
+    renderOne=async p=>{calls.push(p.id);if(calls.length===1){queue.paused=true;throw Error("fail")}}`);
+  await run("renderInBackground([...allPresets,...allPresets])");
+  assert.equal(run("queue.pending.length"),1);
+  assert.equal(run("queue.failed.length"),1);
+  await run("queue.paused=false;renderInBackground(queue.failed.map(f=>f.p))");
+  assert.equal(run("calls.join()"),"1,2,1"); assert.equal(run("queue.done"),2);
+  assert.equal(run("queue.failed.length"),0);
+});
+test("cache removes oldest pairs only",async t=>{
+  const {run}=panel(t);
+  run(`fs.mkdirSync(previewsDir);for(const x of ["old.sprite.jpg","old.sprite.jpg.key","new.sprite.jpg","new.sprite.jpg.key","keep.png"]){
+    const f=path.join(previewsDir,x); fs.writeFileSync(f,"a"); if(x.startsWith("old"))fs.utimesSync(f,10,10)}`);
+  await run("trimCache(2)");
+  assert.equal(run('fs.readdirSync(previewsDir).sort().join()'),"keep.png,new.sprite.jpg,new.sprite.jpg.key");
+  await run("trimCache(0)");
+  assert.equal(run('fs.readdirSync(previewsDir).join()'),"keep.png");
+});
+test("folder pack round-trip preserves file and sidecar",async t=>{
+  const {run}=panel(t);
+  run(`const source=path.join(dataDir,"Demo.mogrt");fs.writeFileSync(source,"template");fs.writeFileSync(path.join(dataDir,"Demo.png"),"thumb")`);
+  const exported=await run('exportPack([{name:"Demo",folder:"Brand/Titles",assetPath:source}],dataDir)');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(exported,"pack.json"))).items.length,1);
+  await run('pickFolderNativeExplorer=async()=>({ok:true,path:'+JSON.stringify(exported)+'});importFolder()');
+  assert.equal(run('fs.readFileSync(allPresets[0].assetPath,"utf8")'),"template");
+  assert.equal(run('fs.readFileSync(sidecars(allPresets[0].assetPath)[0],"utf8")'),"thumb");
+});
+test("tools navigation opens all four pages",t=>{
+  const {run}=panel(t);
+  for (const page of ["queue","library","styles","diag"]) assert.equal(run('openTool("'+page+'");toolPage'),page);
+});
+test("cancel after current leaves next jobs runnable",async t=>{
+  const {run}=panel(t);
+  run('findAerender=()=>"mock"; allPresets=[{id:1},{id:2}]; renderOne=async()=>cancelRemaining()');
+  await run("renderInBackground(allPresets)");
+  assert.equal(run("queue.done"),1); assert.equal(run("queue.cancelled"),1);
+  await run("renderInBackground([allPresets[1]])");
+  assert.equal(run("queue.done"),2); assert.equal(run("activeJob"),"");
 });

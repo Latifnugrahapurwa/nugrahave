@@ -312,7 +312,7 @@
 
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
-      var file = JSON.parse(payloadJson).assetPath;
+      var request = JSON.parse(payloadJson), file = request.assetPath;
       var seq = getActiveSequence();
       if (!seq || !file || !(new File(file)).exists || !/\.mogrt$/i.test(file))
         throw Error("Periksa sequence aktif dan file MOGRT.");
@@ -321,9 +321,12 @@
       var a = freeTail(seq.audioTracks, pos.seconds, false);
       if (v < 0 || a < 0) throw Error("Siapkan track " + (v < 0 ? "video paling atas" : "audio") +
         " yang aktif, tidak terkunci, dan kosong dari playhead hingga akhir.");
+      var token = toJson([scope(seq),String(pos.ticks),file,v,a]);
+      if (request.preview) return toJson({ok:true,token:token,video:v+1,audio:a+1,time:pos.seconds});
+      if (request.token !== token) throw Error("Sequence, playhead atau track berubah. Coba lagi.");
       var item = seq.importMGT(file, pos.ticks, v, a);
       if (!item) throw Error("Premiere gagal memasang MOGRT.");
-      return toJson({ok:true, message:"MOGRT dipasang pada " + pos.seconds.toFixed(2) + " detik."});
+      return toJson({ok:true, message:"MOGRT dipasang di V" + (v+1) + " pada " + pos.seconds.toFixed(2) + " detik."});
     } catch (e) { return toJson({ok:false, error:e.toString()}); }
   };
 
@@ -512,6 +515,108 @@
     } catch (e) { return toJson({ok:false, error:e.toString()}); }
   };
 
+  // A style contains only explicit fields. Source text itself stays on each clip.
+  function styleFields(clip) {
+    var result = [], components = clip.components;
+    for (var c = 0; c < components.numItems; c++) {
+      var comp = components[c], props = comp.properties;
+      if (!props) continue;
+      for (var i = 0; i < props.numItems; i++) {
+        var prop = props[i];
+        try {
+          if (prop.isTimeVarying && prop.isTimeVarying()) continue;
+          var norm = normalizeProperty(prop, i);
+          if (!norm || norm.displayName === "Blend Mode") continue;
+          var prefix = [c, String(comp.matchName || comp.displayName), i, String(prop.displayName), norm.kind];
+          var label = comp.displayName + " / " + norm.displayName;
+          if (norm.kind === "mogrt_text") {
+            var raw = JSON.parse(prop.getValue());
+            var keys = ["fontEditValue","fontSizeEditValue","fontStyleEditValue","fontFSBoldValue","fontFSItalicValue","fontFSAllCapsValue","fontFSSmallCapsValue"];
+            for (var n = 0; n < keys.length; n++) {
+              var key = keys[n];
+              if (raw[key] instanceof Array && raw[key].length === 1)
+                result.push({key:toJson(prefix.concat(key)), label:label+" / "+key.replace(/EditValue|Value/g,""),
+                  comp:c, prop:i, field:key, value:raw[key][0]});
+            }
+          } else if (norm.kind === "number" || norm.kind === "boolean" || norm.kind === "point2d" || norm.kind === "color") {
+            var saved = readProp(prop, norm.kind === "color");
+            if (norm.kind === "color" && !saved.color) continue;
+            result.push({key:toJson(prefix),label:label,comp:c,prop:i,value:saved.color || saved.value,color:!!saved.color});
+          }
+        } catch (_) {}
+      }
+    }
+    return result;
+  }
+
+  $.global.nugrahaveStyle = function (payload) {
+    try {
+      var req = JSON.parse(payload), seq = getActiveSequence(), sel = seq && seq.getSelection();
+      if (!sel || !sel.length) throw Error("Pilih klip di timeline.");
+      if (req.action === "capture") return toJson({ok:true, name:sel[0].name, fields:styleFields(sel[0])});
+      var wanted = {}, steps = [], targets = [], matched = 0, skipped = 0;
+      for (var w = 0; w < req.fields.length; w++) wanted[req.fields[w].key] = req.fields[w];
+      for (var s = 0; s < sel.length; s++) {
+        var clip = sel[s], target = identity(seq, clip), fields = styleFields(clip), plan = {}, hits = 0;
+        targets.push(target);
+        for (var f = 0; f < fields.length; f++) {
+          var field = fields[f], source = wanted[field.key];
+          if (!source || typeof field.value !== typeof source.value) continue;
+          var id = field.comp + "/" + field.prop;
+          var prop = clip.components[field.comp].properties[field.prop];
+          if (!plan[id]) {
+            var before = readProp(prop,field.color);
+            plan[id] = {target:target,id:String(clip.nodeId),media:String(clip.mediaType),comp:field.comp,
+              prop:field.prop,before:before,after:JSON.parse(toJson(before)),time:0};
+          }
+          var next = plan[id].after;
+          if (field.field) {
+            var obj = JSON.parse(next.value);
+            obj[field.field] = [source.value];
+            next.value = toJson(obj);
+          } else if (field.color) next.color = source.value;
+          else next.value = source.value;
+          hits++;
+        }
+        if (hits) matched++;
+        skipped += req.fields.length - hits;
+        for (var k in plan) if (plan.hasOwnProperty(k) && !same(plan[k].before,plan[k].after))
+          steps.push({prop:clip.components[plan[k].comp].properties[plan[k].prop],entry:plan[k]});
+      }
+      var entries = [];
+      for (var i = 0; i < steps.length; i++) entries.push(steps[i].entry);
+      var token = toJson([targets,entries]);
+      if (req.action === "preview") return toJson({ok:true,token:token,count:steps.length,matched:matched,total:sel.length,skipped:skipped});
+      if (req.action !== "apply" || req.token !== token) throw Error("Pilihan atau nilai berubah. Periksa ulang.");
+      if (!steps.length) return toJson({ok:true,count:0});
+      var h = history(seq), group = "style-" + new Date().getTime() + "-" + Math.random();
+      try {
+        for (var j = 0; j < steps.length; j++) {
+          var entry = entries[j];
+          entry.group = group;
+          writeProp(steps[j].prop,entry.after);
+          if (!same(readProp(steps[j].prop,entry.before.color),entry.after)) throw Error("Nilai ditolak Premiere.");
+        }
+      } catch (e) {
+        var restored = true;
+        for (; j >= 0; j--) {
+          try {
+            writeProp(steps[j].prop,entries[j].before);
+            if (!same(readProp(steps[j].prop,entries[j].before.color),entries[j].before)) restored=false;
+          } catch (_) { restored=false; }
+        }
+        throw Error(restored ? "Batch dibatalkan. Nilai dipulihkan." : "Pemulihan belum lengkap. Periksa klip.");
+      }
+      for (var z = 0; z < entries.length; z++) h.undo.push(entries[z]);
+      while (h.undo.length > 100 && h.undo[0].group !== group) {
+        var old = h.undo.shift();
+        while (old.group && h.undo.length && h.undo[0].group === old.group) h.undo.shift();
+      }
+      h.redo = [];
+      return toJson({ok:true,count:steps.length});
+    } catch (e) { return toJson({ok:false,error:e.toString()}); }
+  };
+
   function findClip(seq, entry) {
     var sets = [seq.videoTracks, seq.audioTracks];
     for (var k = 0; k < sets.length; k++) {
@@ -536,7 +641,8 @@
       var top = from[from.length - 1], clip = findClip(seq, top), steps = [];
       for (var i = from.length - 1; i >= 0; i--) {
         var entry = from[i];
-        if (entry !== top && (!top.group || entry.group !== top.group || entry.target !== top.target)) break;
+        if (entry !== top && (!top.group || entry.group !== top.group)) break;
+        if (entry.target !== top.target) clip = findClip(seq, entry);
         var prop = clip.components[entry.comp].properties[entry.prop];
         var now = readProp(prop, entry.before.color);
         if (!same(now, redo ? entry.before : entry.after)) throw Error("Nilai berubah di luar panel. Riwayat tidak diterapkan.");

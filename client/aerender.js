@@ -142,43 +142,30 @@ function runAerender(exe, project, comp, output) {
   });
 }
 
-function renderInBackground(list) {
-  return exclusiveJob("Render AE", async () => {
-    if (!list.length) return setStatus("Semua preview sudah tersedia.");
-    const exe = findAerender();
-    if (!exe) throw Error("Perlu aerender.exe di Windows. Preview bawaan tetap tersedia.");
-    const tmp = path.join(dataDir, "tmp");
-    await io.mkdir(tmp, {recursive:true});
-    const failed = [];
-    let done = 0;
-    for (const preset of list) {
-      setStatus("Render AE " + (done + failed.length + 1) + "/" + list.length + " · " + preset.name);
-      const dir = await io.mkdtemp(path.join(tmp, "ae-"));
-      const output = renderedPath(preset);
-      const staged = output + "." + path.basename(dir) + ".tmp";
-      try {
-        const key = fileKey(preset.assetPath);
-        const {project, comp} = extractProject(preset.assetPath, dir);
-        const avi = path.join(dir, "preview.avi");
-        await runAerender(exe, project, comp, avi);
-        await io.mkdir(path.dirname(output), {recursive:true});
-        spriteFromAvi(avi, staged);
-        if (key !== fileKey(preset.assetPath)) throw Error("Sumber berubah selama render.");
-        await io.writeFile(staged + ".key", key);
-        await io.rename(staged, output);
-        await io.rename(staged + ".key", output + ".key");
-        done++;
-      } catch (e) {
-        failed.push(preset.name + " · " + e.message);
-      } finally {
-        for (const f of [staged, staged + ".key"]) try { await io.unlink(f); } catch (_) {}
-        try {
-          if (io.rm) await io.rm(dir, {recursive:true, force:true});
-          else await io.rmdir(dir, {recursive:true});
-        } catch (_) {}
-      }
-    }
-    renderSidebarAndGrid();
-    setStatus(done + " selesai" + (failed.length ? ", " + failed.length + " gagal. " + failed[0] : "."));
-  });
+async function renderOne(preset) {
+  const exe = findAerender();
+  if (!exe) throw Error("aerender.exe tidak tersedia.");
+  const tmp = path.join(dataDir, "tmp");
+  await io.mkdir(tmp, {recursive:true});
+  const dir = await io.mkdtemp(path.join(tmp, "ae-"));
+  const output = renderedPath(preset);
+  const staged = output + "." + path.basename(dir) + ".tmp";
+  try {
+    const key = fileKey(preset.assetPath);
+    const {project, comp} = extractProject(preset.assetPath, dir);
+    const avi = path.join(dir, "preview.avi");
+    await runAerender(exe, project, comp, avi);
+    await io.mkdir(path.dirname(output), {recursive:true});
+    spriteFromAvi(avi, staged);
+    if (key !== fileKey(preset.assetPath)) throw Error("Sumber berubah selama render.");
+    await io.writeFile(staged + ".key", key);
+    await io.rename(staged, output);
+    await io.rename(staged + ".key", output + ".key");
+  } finally {
+    for (const f of [staged, staged + ".key"]) try { await io.unlink(f); } catch (_) {}
+    try {
+      if (io.rm) await io.rm(dir, {recursive:true, force:true});
+      else await io.rmdir(dir, {recursive:true});
+    } catch (_) {}
+  }
 }
