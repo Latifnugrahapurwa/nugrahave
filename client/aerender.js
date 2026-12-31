@@ -132,9 +132,9 @@ function spriteFromAvi(file, output) {
 function runAerender(exe, project, comp, output) {
   return new Promise((resolve, reject) => {
     const args = ["-project", project, "-comp", comp, "-OMtemplate", "Lossless", "-output", output];
-    require("child_process").execFile(exe, args, { windowsHide: true, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
+    require("child_process").execFile(exe, args, { windowsHide: true, timeout: 900000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
       const log = `${stdout}\n${stderr}`;
-      fs.writeFileSync(path.join(dataDir, "aerender.log"), log);
+      try { fs.writeFileSync(path.join(dataDir, "aerender.log"), log); } catch (_) {}
       if (!err && fs.existsSync(output)) return resolve();
       const reason = log.split(/\r?\n/).filter((line) => /error/i.test(line)).pop();
       reject(new Error(reason || "aerender gagal. Lihat aerender.log di folder Nugrahave."));
@@ -142,34 +142,43 @@ function runAerender(exe, project, comp, output) {
   });
 }
 
-let aeBusy = false;
-
-async function renderInBackground(list) {
-  const exe = findAerender();
-  if (!exe) return setStatus("After Effects (aerender.exe) tidak ditemukan.");
-  if (aeBusy) return setStatus("Render latar belakang masih berjalan.");
-  aeBusy = true;
-  let done = 0;
-  const failed = [];
-  for (const preset of list) {
-    setStatus(`Render AE ${done + failed.length + 1}/${list.length}: ${preset.name} (Premiere tetap bisa dipakai)`);
-    const dir = path.join(dataDir, "tmp", `ae-${Date.now()}`);
-    try {
-      const { project, comp } = extractProject(preset.assetPath, dir);
-      const avi = path.join(dir, "preview.avi");
-      await runAerender(exe, project, comp, avi);
+function renderInBackground(list) {
+  return exclusiveJob("Render AE", async () => {
+    if (!list.length) return setStatus("Semua preview sudah tersedia.");
+    const exe = findAerender();
+    if (!exe) throw Error("Perlu aerender.exe di Windows. Preview bawaan tetap tersedia.");
+    const tmp = path.join(dataDir, "tmp");
+    await io.mkdir(tmp, {recursive:true});
+    const failed = [];
+    let done = 0;
+    for (const preset of list) {
+      setStatus("Render AE " + (done + failed.length + 1) + "/" + list.length + " · " + preset.name);
+      const dir = await io.mkdtemp(path.join(tmp, "ae-"));
       const output = renderedPath(preset);
-      fs.mkdirSync(path.dirname(output), { recursive: true });
-      spriteFromAvi(avi, output);
-      fs.writeFileSync(`${output}.key`, fileKey(preset.assetPath));
-      done++;
-      renderSidebarAndGrid();
-    } catch (e) {
-      failed.push(`${preset.name}: ${e.message}`);
-    } finally {
-      try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+      const staged = output + "." + path.basename(dir) + ".tmp";
+      try {
+        const key = fileKey(preset.assetPath);
+        const {project, comp} = extractProject(preset.assetPath, dir);
+        const avi = path.join(dir, "preview.avi");
+        await runAerender(exe, project, comp, avi);
+        await io.mkdir(path.dirname(output), {recursive:true});
+        spriteFromAvi(avi, staged);
+        if (key !== fileKey(preset.assetPath)) throw Error("Sumber berubah selama render.");
+        await io.writeFile(staged + ".key", key);
+        await io.rename(staged, output);
+        await io.rename(staged + ".key", output + ".key");
+        done++;
+      } catch (e) {
+        failed.push(preset.name + " · " + e.message);
+      } finally {
+        for (const f of [staged, staged + ".key"]) try { await io.unlink(f); } catch (_) {}
+        try {
+          if (io.rm) await io.rm(dir, {recursive:true, force:true});
+          else await io.rmdir(dir, {recursive:true});
+        } catch (_) {}
+      }
     }
-  }
-  aeBusy = false;
-  setStatus(failed.length ? `${done} selesai, ${failed.length} gagal. ${failed[0]}` : `${done} pratinjau dirender lewat After Effects.`);
+    renderSidebarAndGrid();
+    setStatus(done + " selesai" + (failed.length ? ", " + failed.length + " gagal. " + failed[0] : "."));
+  });
 }

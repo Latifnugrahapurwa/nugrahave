@@ -2,15 +2,11 @@ function renderSidebarAndGrid() {
   const q = (searchInputEl.value || "").toLowerCase().trim();
   renderTree(q);
 
-  const pending = allPresets.filter((p) => p.type === "mogrt" && previewState(p) !== "ok").length;
   const renderAllBtn = document.getElementById("renderAllBtn");
-  renderAllBtn.hidden = !pending;
-  renderAllBtn.textContent = `Render ${pending}`;
-  renderAllBtn.title = "Render semua pratinjau yang belum ada";
-  renderAllBtn.onclick = () => {
-    if (!findAerender()) return renderPreviews("ALL", true);
-    renderInBackground(allPresets.filter((p) => p.type === "mogrt" && previewState(p) !== "ok"));
-  };
+  renderAllBtn.hidden = !allPresets.some(p => p.type === "mogrt") || !findAerender();
+  renderAllBtn.textContent = "Render AE";
+  renderAllBtn.title = "Render semua preview yang belum ada atau sudah berubah";
+  renderAllBtn.onclick = () => renderPreviews("ALL", true);
 
   const filtered = allPresets.filter((p) => {
     const okFolder = selectedFolder === "ALL" || inside(p, selectedFolder);
@@ -21,21 +17,52 @@ function renderSidebarAndGrid() {
   activeFolderTitleEl.textContent = selectedFolder === "ALL" ? "All Presets" : selectedFolder;
   activeFolderCountEl.textContent = `${filtered.length} items`;
 
-  presetListEl.innerHTML = "";
-  cardById = new Map();
-  if (!filtered.length) {
-    presetListEl.innerHTML = `<div class="muted">Tidak ada preset di folder ini. Klik <b>+ Import Folder</b> untuk menambahkan pack.</div>`;
-    return;
-  }
+  gridItems = filtered;
+  presetListEl.scrollTop = 0;
+  drawGrid(true);
+}
 
-  filtered.forEach((preset) => {
+let gridItems = [], lastWindow = "";
+function metrics() {
+  const available = Math.max(1, presetListEl.clientWidth - 20);
+  const cols = Math.max(1, Math.floor((available + 10) / (Number(sizeEl.value) + 10)));
+  const width = (available + 10) / cols - 10;
+  return { cols, step: Math.ceil(width * 9 / 16) + 40 };
+}
+
+function drawGrid(force = false) {
+  if (!presetListEl.clientWidth) { lastWindow = ""; return; }
+  const {cols, step} = metrics();
+  const rows = Math.ceil(gridItems.length / cols);
+  const start = Math.min(Math.max(0, rows - 1), Math.max(0, Math.floor(presetListEl.scrollTop / step) - 2));
+  const end = Math.min(rows, Math.ceil((presetListEl.scrollTop + presetListEl.clientHeight) / step) + 2);
+  const key = [start,end,cols,step].join("-");
+  if (!force && key === lastWindow) return;
+  lastWindow = key;
+  const style = presetListEl.style;
+  style.gridTemplateColumns = "repeat(" + cols + ", minmax(0, 1fr))";
+
+  const spacer = count => {
+    if (!count) return;
+    const gap = document.createElement("div");
+    gap.style.gridColumn = "1 / -1";
+    gap.style.height = count * step - 10 + "px";
+    presetListEl.appendChild(gap);
+  };
+  style.gridAutoRows = "max-content";
+  presetListEl.innerHTML = "";
+  if (!rows) presetListEl.textContent = "Preset tidak ditemukan. Gunakan + Import Folder.";
+  spacer(start);
+  cardById.clear();
+  gridItems.slice(start * cols, end * cols).forEach(preset => {
     const card = document.createElement("div");
     card.className = "card";
-    card.title = `${preset.name} (Klik dua kali untuk memasang di playhead)`;
+    card.style.height = step - 10 + "px";
+    card.title = preset.name + " · Klik dua kali untuk impor ke bin";
 
     const applyNow = () => applyPreset(preset);
     cardById.set(preset.id, card);
-    makeDraggable(card, preset);
+
 
     card.addEventListener("dblclick", applyNow);
 
@@ -60,7 +87,8 @@ function renderSidebarAndGrid() {
     const overlay = document.createElement("div");
     overlay.className = "add-overlay";
     const addBtn = document.createElement("button");
-    addBtn.textContent = "+ Add";
+    addBtn.textContent = preset.type === "mogrt" ? "+ Add" : "+ Bin";
+    addBtn.addEventListener("dblclick", e => e.stopPropagation());
     addBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       applyNow();
@@ -76,63 +104,77 @@ function renderSidebarAndGrid() {
     card.appendChild(footer);
     presetListEl.appendChild(card);
   });
+  spacer(rows-end);
 }
 
-importBtnEl.addEventListener("click", async () => {
-  setStatus("Membuka File Explorer...");
+function revealCard(id) {
+  const i = gridItems.findIndex(item => item.id === id);
+  if (i < 0) return;
+  const {cols,step} = metrics();
+  presetListEl.scrollTop = Math.floor(i / cols) * step;
+  drawGrid();
+}
+
+presetListEl.addEventListener("scroll", () => drawGrid());
+presetListEl.addEventListener("dragstart", e => e.preventDefault());
+new ResizeObserver(() => drawGrid()).observe(presetListEl);
+
+async function importFolder() {
   const picked = await pickFolderNativeExplorer();
-  if (!picked || !picked.ok) {
-    if (picked && picked.cancelled) setStatus("Import dibatalkan.");
-    else setStatus(`Error pilih folder: ${(picked && picked.error) || "Gagal membuka dialog."}`);
-    return;
-  }
-
-  const found = [];
-  walkDirRecursive(picked.path, picked.name || path.basename(picked.path), found);
-  if (!found.length) {
-    setStatus("Tidak ada file .mogrt/.mp4/.mov di folder tersebut.");
-    return;
-  }
-
+  if (!picked || !picked.ok) return setStatus(picked && picked.cancelled ? "Impor dibatalkan." : "Gagal memilih folder.");
+  const files = [];
+  await walkDirRecursive(picked.path, picked.name || path.basename(picked.path), files);
+  const data = readUserData(), created = [];
+  let added = 0;
   try {
-    const userData = readUserData();
-    let added = 0;
-    let skipped = 0;
-
-    found.forEach((item) => {
-      const type = item.ext.replace(".", "");
-      const baseName = path.basename(item.fileName, path.extname(item.fileName));
-      const duplicate = userData.presets.some((p) =>
-        p.name === baseName && p.folder === item.folderName && p.type === type &&
-        sameFile(item.fullPath, toAbs(p.assetPath)));
-      if (duplicate) {
-        skipped++;
-        return;
+    for (const [i,item] of files.entries()) {
+      if (cancelImport) throw Error("Dibatalkan.");
+      const type = item.ext.slice(1);
+      const name = path.parse(item.fileName).name;
+      setStatus("Impor " + (i+1) + "/" + files.length + " · " + name);
+      let duplicate = false;
+      for (const p of data.presets) {
+        if (p.name === name && p.folder === item.folderName && p.type === type &&
+            await equivalent(item.fullPath, toAbs(p.assetPath))) { duplicate = true; break; }
       }
-
-      const destDir = folderDir(item.folderName);
-      const dest = copyUnique(item.fullPath, destDir, item.fileName);
-      const destBase = dest.slice(0, -path.extname(dest).length);
-      sidecars(item.fullPath).forEach((p) => fs.copyFileSync(p, destBase + path.extname(p)));
+      if (duplicate) continue;
+      const dir = folderDir(item.folderName);
+      await io.mkdir(dir, {recursive:true});
+      let base = path.join(dir,name);
+      for (let n = 2; [item.ext, ...PREVIEW_EXT, ".sprite.jpg"].some(ext => fs.existsSync(base+ext)); n++)
+        base = path.join(dir, name + " (" + n + ")");
+      const copy = async (src,dest) => {
+        await io.copyFile(src,dest,fs.constants.COPYFILE_EXCL);
+        created.push(dest);
+      };
+      const dest = base + item.ext;
+      await copy(item.fullPath,dest);
+      for (const src of sidecars(item.fullPath)) await copy(src, base + path.extname(src));
       const rel = toRel(dest);
-      userData.presets.push({
-        id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        name: baseName,
-        folder: item.folderName,
-        category: item.folderName,
-        type,
-        assetPath: rel,
-        previewPath: type === "mogrt" ? "" : rel,
-        source: "user"
-      });
+      data.presets.push({id:"user-" + require("crypto").randomBytes(12).toString("hex"), name,
+        folder:item.folderName, category:item.folderName, type, assetPath:rel,
+        previewPath:type === "mogrt" ? "" : rel, source:"user"});
       added++;
-    });
-
-    writeJsonSafe(userManifestPath, userData);
-    selectedFolder = "ALL";
-    loadPresets();
-    setStatus(`${added} preset diimpor, ${skipped} duplikat dilewati.`);
+    }
+    if (cancelImport) throw Error("Dibatalkan.");
+    writeJsonSafe(userManifestPath,data);
   } catch (e) {
-    setStatus(`Gagal impor: ${e.message}`);
+    for (const file of created) try { await io.unlink(file); } catch (_) {}
+    throw e;
   }
+  selectedFolder = "ALL";
+  focusFolder = "";
+  loadPresets();
+  setStatus(added + " diimpor, " + (files.length-added) + " duplikat.");
+}
+
+let cancelImport = false;
+importBtnEl.addEventListener("click", () => {
+  if (activeJob === "Impor") { cancelImport = true; return; }
+  exclusiveJob("Impor", async () => {
+    cancelImport = false;
+    importBtnEl.textContent = "Batal";
+    try { await importFolder(); }
+    finally { importBtnEl.textContent = "+ Import Folder"; }
+  });
 });

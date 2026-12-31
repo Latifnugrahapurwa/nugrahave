@@ -12,9 +12,9 @@ function hexToRgb(hex) {
   };
 }
 
-async function pushPropertyValue(compIndex, propIndex, kind, value, field) {
+async function pushPropertyValue(target, compIndex, propIndex, kind, value, field) {
   const payload = escapeJsString(JSON.stringify({
-    componentIndex: compIndex,
+    target, componentIndex: compIndex,
     propertyIndex: propIndex,
     kind,
     value,
@@ -43,7 +43,7 @@ const BLEND_GROUPS = [
   ["Hue", "Saturation", "Color", "Luminosity"]
 ];
 
-function buildBlendSelect(compIndex, prop, resetBtn) {
+function buildBlendSelect(target, compIndex, prop, resetBtn) {
   const select = document.createElement("select");
   select.className = "blend-select";
   let index = 0;
@@ -65,10 +65,10 @@ function buildBlendSelect(compIndex, prop, resetBtn) {
     const name = select.options[select.selectedIndex].textContent;
     const first = blendRows.get(compIndex);
     const group = `blend-${Date.now()}`;
-    const writes = [[first && first.index, RENDER_CODES.indexOf(name)], [prop.index, Number(value)]];
+    const writes = [[first && first.index !== prop.index ? first.index : undefined, RENDER_CODES.indexOf(name)], [prop.index, Number(value)]];
     for (const [propertyIndex, code] of writes) {
       if (propertyIndex === undefined || code < 0) continue;
-      const payload = escapeJsString(JSON.stringify({ componentIndex: compIndex, propertyIndex, kind: "number", value: code, group }));
+      const payload = escapeJsString(JSON.stringify({ target, componentIndex: compIndex, propertyIndex, kind: "number", value: code, group }));
       const res = await evalHost(`nugrahaveSetEffectProperty('${payload}')`);
       if (!res || !res.ok) return setStatus(`Gagal update: ${(res && res.error) || "Error"}`);
     }
@@ -89,7 +89,7 @@ function pixelScale(prop) {
   return [frameInfo.width || 1, frameInfo.height || 1];
 }
 
-function buildPropertyRow(compIndex, prop) {
+function buildPropertyRow(target, compIndex, prop) {
   const row = document.createElement("div");
   row.className = "prop-row" + (prop.kind === "mogrt_text" ? " stacked" : "");
 
@@ -111,30 +111,8 @@ function buildPropertyRow(compIndex, prop) {
   if (prop.kind === "media") {
     const zone = document.createElement("div");
     zone.className = "media-drop";
-    zone.textContent = "Jatuhkan item dari panel Project (atau pilih item di Project, lalu klik di sini)";
-    // Mode uji: baca nilai slot dan item Project, belum mengisi slot
-    const probe = async (dropped) => {
-      const payload = escapeJsString(JSON.stringify({ componentIndex: compIndex, propertyIndex: prop.index }));
-      const res = await evalHost(`nugrahaveProbeMedia('${payload}')`);
-      if (!res || !res.ok) {
-        setStatus(`Error: ${(res && res.error) || "Gagal membaca slot."}`);
-        return;
-      }
-      const file = path.join(dataDir, "media-probe.txt");
-      fs.mkdirSync(dataDir, { recursive: true });
-      fs.appendFileSync(file, JSON.stringify({ waktu: new Date().toISOString(), slot: prop.displayName, dropped, ...res }, null, 2) + "\n");
-      setStatus(res.items.length
-        ? `${res.items[0].name}: data tercatat di ${file}. Slot belum bisa diisi otomatis.`
-        : `Tidak ada item Project terpilih. Data slot tercatat di ${file}.`);
-    };
-    zone.addEventListener("click", () => probe(null));
-    zone.addEventListener("dragover", (e) => e.preventDefault());
-    zone.addEventListener("drop", (e) => {
-      e.preventDefault();
-      const dropped = {};
-      Array.from(e.dataTransfer.types).forEach((t) => { dropped[t] = e.dataTransfer.getData(t); });
-      probe(dropped);
-    });
+    zone.textContent = "Ganti media melalui Properties di Premiere.";
+    zone.style.cursor = "default";
     control.appendChild(zone);
     resetBtn.style.visibility = "hidden";
   } else if (prop.kind === "mogrt_text") {
@@ -143,7 +121,7 @@ function buildPropertyRow(compIndex, prop) {
     const ta = document.createElement("textarea");
     ta.value = String(prop.value || "");
     ta.placeholder = "Your Text Here...";
-    ta.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text"));
+    ta.addEventListener("change", () => pushPropertyValue(target, compIndex, prop.index, "mogrt_text", ta.value, "text"));
     card.appendChild(ta);
 
     const metaBar = document.createElement("div");
@@ -154,7 +132,7 @@ function buildPropertyRow(compIndex, prop) {
     fontInp.className = "mogrt-font-input";
     fontInp.value = prop.font || "";
     fontInp.placeholder = "Font Family";
-    fontInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", fontInp.value, "font"));
+    fontInp.addEventListener("change", () => pushPropertyValue(target, compIndex, prop.index, "mogrt_text", fontInp.value, "font"));
 
     const sizeWrap = document.createElement("div");
     sizeWrap.className = "mogrt-size-wrap";
@@ -163,7 +141,7 @@ function buildPropertyRow(compIndex, prop) {
     sizeInp.step = "1";
     sizeInp.value = prop.fontSize !== null && !Number.isNaN(prop.fontSize) ? String(round2(prop.fontSize)) : "";
     sizeInp.placeholder = "Size";
-    sizeInp.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
+    sizeInp.addEventListener("change", () => pushPropertyValue(target, compIndex, prop.index, "mogrt_text", Number(sizeInp.value) || 50, "fontSize"));
     const pxTag = document.createElement("span");
     pxTag.className = "hex-tag";
     pxTag.textContent = "px";
@@ -182,7 +160,7 @@ function buildPropertyRow(compIndex, prop) {
       btn.addEventListener("click", () => {
         const next = !btn.classList.contains("active");
         btn.classList.toggle("active", next);
-        pushPropertyValue(compIndex, prop.index, "mogrt_text", next, fieldName);
+        pushPropertyValue(target, compIndex, prop.index, "mogrt_text", next, fieldName);
       });
       toggles.push({ btn, initial: activeInit, fieldName });
       return btn;
@@ -199,8 +177,8 @@ function buildPropertyRow(compIndex, prop) {
 
     resetBtn.addEventListener("click", () => {
       ta.value = String(initialValue || "");
-      pushPropertyValue(compIndex, prop.index, "mogrt_text", ta.value, "text");
-      const push = (value, field) => pushPropertyValue(compIndex, prop.index, "mogrt_text", value, field);
+      pushPropertyValue(target, compIndex, prop.index, "mogrt_text", ta.value, "text");
+      const push = (value, field) => pushPropertyValue(target, compIndex, prop.index, "mogrt_text", value, field);
       if (prop.font) {
         fontInp.value = prop.font;
         push(prop.font, "font");
@@ -220,8 +198,8 @@ function buildPropertyRow(compIndex, prop) {
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = Boolean(prop.value);
-    cb.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "boolean", cb.checked));
-    resetBtn.addEventListener("click", () => { cb.checked = Boolean(initialValue); pushPropertyValue(compIndex, prop.index, "boolean", cb.checked); });
+    cb.addEventListener("change", () => pushPropertyValue(target, compIndex, prop.index, "boolean", cb.checked));
+    resetBtn.addEventListener("click", () => { cb.checked = Boolean(initialValue); pushPropertyValue(target, compIndex, prop.index, "boolean", cb.checked); });
     control.appendChild(cb);
   } else if (prop.kind === "number" && prop.displayName === "Blend Mode") {
     // Komponen Opacity punya parameter Blend Mode kedua yang tidak dipakai di Effect Controls
@@ -229,7 +207,7 @@ function buildPropertyRow(compIndex, prop) {
     const first = blendRows.get(compIndex);
     if (first) first.row.style.display = "none";
     else blendRows.set(compIndex, { row, index: prop.index });
-    control.appendChild(buildBlendSelect(compIndex, prop, resetBtn));
+    control.appendChild(buildBlendSelect(target, compIndex, prop, resetBtn));
   } else if (prop.kind === "number") {
     const valRounded = round2(prop.value);
     const range = document.createElement("input");
@@ -256,7 +234,7 @@ function buildPropertyRow(compIndex, prop) {
       if (Number.isNaN(parsed)) return;
       range.value = String(parsed);
       num.value = String(parsed);
-      pushPropertyValue(compIndex, prop.index, "number", parsed);
+      pushPropertyValue(target, compIndex, prop.index, "number", parsed);
     };
 
     range.addEventListener("input", () => { num.value = range.value; });
@@ -275,13 +253,13 @@ function buildPropertyRow(compIndex, prop) {
     hexTag.textContent = hex.toUpperCase();
     picker.addEventListener("change", () => {
       hexTag.textContent = picker.value.toUpperCase();
-      pushPropertyValue(compIndex, prop.index, "color", hexToRgb(picker.value));
+      pushPropertyValue(target, compIndex, prop.index, "color", hexToRgb(picker.value));
     });
     resetBtn.addEventListener("click", () => {
       const initHex = rgbToHex(initialValue.r, initialValue.g, initialValue.b);
       picker.value = initHex;
       hexTag.textContent = initHex.toUpperCase();
-      pushPropertyValue(compIndex, prop.index, "color", initialValue);
+      pushPropertyValue(target, compIndex, prop.index, "color", initialValue);
     });
     control.appendChild(picker);
     control.appendChild(hexTag);
@@ -296,7 +274,7 @@ function buildPropertyRow(compIndex, prop) {
     [xInp, yInp].forEach((inp) => { inp.type = "number"; inp.step = inPixels ? "1" : "0.01"; });
     xInp.value = show(prop.value[0], sx);
     yInp.value = show(prop.value[1], sy);
-    const sendVec = () => pushPropertyValue(compIndex, prop.index, "array", [(Number(xInp.value) || 0) / sx, (Number(yInp.value) || 0) / sy]);
+    const sendVec = () => pushPropertyValue(target, compIndex, prop.index, "array", [(Number(xInp.value) || 0) / sx, (Number(yInp.value) || 0) / sy]);
     xInp.addEventListener("change", sendVec);
     yInp.addEventListener("change", sendVec);
     resetBtn.addEventListener("click", () => {
@@ -314,8 +292,8 @@ function buildPropertyRow(compIndex, prop) {
     txt.type = "text";
     txt.style.width = "100%";
     txt.value = typeof prop.value === "object" ? JSON.stringify(prop.value) : String(prop.value);
-    txt.addEventListener("change", () => pushPropertyValue(compIndex, prop.index, "string", txt.value));
-    resetBtn.addEventListener("click", () => { txt.value = String(initialValue); pushPropertyValue(compIndex, prop.index, "string", txt.value); });
+    txt.addEventListener("change", () => pushPropertyValue(target, compIndex, prop.index, "string", txt.value));
+    resetBtn.addEventListener("click", () => { txt.value = String(initialValue); pushPropertyValue(target, compIndex, prop.index, "string", txt.value); });
     control.appendChild(txt);
   }
 
@@ -326,13 +304,14 @@ function buildPropertyRow(compIndex, prop) {
 }
 
 function renderEffectsData(res) {
-  frameInfo = res.frame || null;
+  frameInfo = res && res.frame || null;
   blendRows.clear();
   const labelEl = document.getElementById("selectedClipLabel");
   const indicatorEl = document.getElementById("syncIndicator");
   const containerEl = document.getElementById("effectsContainer");
 
   if (!res || !res.ok) {
+    containerEl.innerHTML = "";
     labelEl.textContent = (res && res.error) || "Gagal sinkronisasi.";
     indicatorEl.textContent = "Error";
     return;
@@ -404,14 +383,14 @@ function renderEffectsData(res) {
 
         const sgBody = document.createElement("div");
         sgBody.className = "mogrt-subgroup-body";
-        items.forEach((prop) => sgBody.appendChild(buildPropertyRow(comp.index, prop)));
+        items.forEach((prop) => sgBody.appendChild(buildPropertyRow(res.target, comp.index, prop)));
 
         sg.appendChild(headerBtn);
         sg.appendChild(sgBody);
         body.appendChild(sg);
       });
     } else {
-      visibleProps.forEach((prop) => body.appendChild(buildPropertyRow(comp.index, prop)));
+      visibleProps.forEach((prop) => body.appendChild(buildPropertyRow(res.target, comp.index, prop)));
     }
 
     card.appendChild(summary);
@@ -433,8 +412,10 @@ function isEditing() {
     (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || ["text", "number", "color"].includes(el.type)));
 }
 
+let syncPending = false;
 async function syncSelectedClipEffects(force = false) {
-  if (isSyncing || (!force && isEditing())) return;
+  if (isSyncing) { if (force) syncPending = true; return; }
+  if (!force && isEditing()) return;
   isSyncing = true;
   try {
     const res = await evalHost("nugrahaveGetSelectedEffects()");
@@ -448,5 +429,6 @@ async function syncSelectedClipEffects(force = false) {
     scroller.scrollTop = top;
   } finally {
     isSyncing = false;
+    if (syncPending) { syncPending = false; syncSelectedClipEffects(true); }
   }
 }

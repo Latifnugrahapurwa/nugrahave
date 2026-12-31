@@ -2,3 +2,7 @@
 *.zxp
 Nugrahave-Setup.exe
 Output/
+
+# Local library and generated sources
+presets/user/
+nugrahave-dump.txt

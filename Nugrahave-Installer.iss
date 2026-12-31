@@ -1,7 +1,8 @@
 ; Script Inno Setup untuk Nugrahave-Setup.exe
 [Setup]
+; Development installer only. Enable debug manually or use the signed ZXP.
 AppName=Nugrahave Premiere Extension
-AppVersion=13.0.0
+AppVersion=13.5.0
 DefaultDirName={userappdata}\Adobe\CEP\extensions\Nugrahave
 DisableProgramGroupPage=yes
 OutputBaseFilename=Nugrahave-Setup
@@ -14,7 +15,3 @@ Source: "CSXS\*"; DestDir: "{app}\CSXS"; Flags: ignoreversion recursesubdirs cre
 Source: "client\*"; DestDir: "{app}\client"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "host\*"; DestDir: "{app}\host"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "presets\built-in\*"; DestDir: "{app}\presets\built-in"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Registry]
-Root: HKCU; Subkey: "Software\Adobe\CSXS.11"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"; Flags: uninsdeletevalue
-Root: HKCU; Subkey: "Software\Adobe\CSXS.12"; ValueType: string; ValueName: "PlayerDebugMode"; ValueData: "1"; Flags: uninsdeletevalue

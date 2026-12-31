@@ -225,212 +225,6 @@
     }
   };
 
-  function isFree(track, from, to) {
-    if (!track || track.isLocked()) return false;
-    for (var i = 0; i < track.clips.numItems; i++) {
-      var c = track.clips[i];
-      if (c.start.seconds < to && c.end.seconds > from) return false;
-    }
-    return true;
-  }
-
-  // Track kosong pertama DI ATAS klip yang tampil selama rentang preset
-  function findVideoTrack(seq, from, to, needAudio) {
-    var lowest = 0;
-    for (var v = 0; v < seq.videoTracks.numTracks; v++) {
-      var clips = seq.videoTracks[v].clips;
-      for (var i = 0; i < clips.numItems; i++) {
-        if (clips[i].start.seconds < to && clips[i].end.seconds > from) lowest = v + 1;
-      }
-    }
-    for (var t = lowest; t < seq.videoTracks.numTracks; t++) {
-      if (!isFree(seq.videoTracks[t], from, to)) continue;
-      if (needAudio && t < seq.audioTracks.numTracks && !isFree(seq.audioTracks[t], from, to)) continue;
-      return t;
-    }
-    return addVideoTrack(seq);
-  }
-
-  // Tidak ada track kosong: tambahkan satu track video di paling atas (API QE)
-  function addVideoTrack(seq) {
-    try {
-      var before = seq.videoTracks.numTracks;
-      app.enableQE();
-      qe.project.getActiveSequence().addTracks(1, before, 0);
-      if (seq.videoTracks.numTracks > before) return seq.videoTracks.numTracks - 1;
-    } catch (_) {}
-    return -1;
-  }
-
-  function findAudioTrack(seq, from, to) {
-    for (var a = 0; a < seq.audioTracks.numTracks; a++) {
-      if (isFree(seq.audioTracks[a], from, to)) return a;
-    }
-    return -1;
-  }
-
-  var NO_AUDIO = "Tidak ada track audio kosong pada posisi ini. Tambahkan 1 track audio.";
-
-  var NO_TRACK = "Tidak ada track video kosong di atas klip pada posisi playhead. Tambahkan 1 track video.";
-
-  // Pasang sementara, ekspor satu frame dari tengah klip, lalu kembalikan timeline
-  $.global.nugrahaveRenderPreview = function (payloadJson) {
-    var seq = null, clip = null, oldPos = null, muted = [];
-    try {
-      var payload = JSON.parse(payloadJson);
-      seq = getActiveSequence();
-      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
-      var pos = seq.getPlayerPosition();
-      var from = pos.seconds;
-      var dur = Number(payload.duration) || 4;
-      var track = findVideoTrack(seq, from, from + dur, false);
-      if (track < 0) return toJson({ ok: false, error: NO_TRACK });
-      var audio = findAudioTrack(seq, from, from + dur);
-      if (audio < 0) return toJson({ ok: false, error: NO_AUDIO });
-      clip = seq.importMGT(payload.assetPath, pos.ticks, track, audio);
-      if (!clip) return toJson({ ok: false, error: "importMGT gagal." });
-
-      for (var i = 0; i < seq.videoTracks.numTracks; i++) {
-        muted[i] = seq.videoTracks[i].isMuted();
-        seq.videoTracks[i].setMute(i === track ? 0 : 1);
-      }
-      oldPos = pos.ticks;
-      app.enableQE();
-      var qeSeq = qe.project.getActiveSequence();
-      var count = payload.frames.length;
-      for (var f = 0; f < count; f++) {
-        var at = Number(pos.ticks) + (dur * (f + 0.5) / count) * 254016000000;
-        seq.setPlayerPosition(String(Math.round(at)));
-        var target = payload.frames[f];
-        var out = new File(target);
-        if (out.exists) out.remove();
-        var stem = target.replace(/\.png$/i, "");
-        qeSeq.exportFramePNG(qeSeq.CTI.timecode, stem);
-        for (var w = 0; w < 50 && !new File(target).exists; w++) {
-          var raw = new File(stem);
-          if (raw.exists) raw.rename(new File(target).name);
-          else $.sleep(100);
-        }
-        if (!new File(target).exists) return toJson({ ok: false, error: "Frame tidak berhasil diekspor." });
-      }
-      return toJson({ ok: true });
-    } catch (e) {
-      return toJson({ ok: false, error: e.toString() });
-    } finally {
-      try { if (clip) clip.remove(false, false); } catch (_) {}
-      for (var m = 0; m < muted.length; m++) {
-        try { seq.videoTracks[m].setMute(muted[m] ? 1 : 0); } catch (_) {}
-      }
-      try { if (oldPos !== null) seq.setPlayerPosition(String(oldPos)); } catch (_) {}
-    }
-  };
-
-  // Gambar penanda sudah dijatuhkan Premiere di posisi kursor: tukar dengan MOGRT
-  function listVideoClips(seq) {
-    var out = [];
-    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
-      var clips = seq.videoTracks[t].clips;
-      for (var i = 0; i < clips.numItems; i++) {
-        out.push({ track: t, start: clips[i].start.ticks, end: clips[i].end.ticks, id: clips[i].nodeId });
-      }
-    }
-    return out;
-  }
-
-  // Foto timeline sebelum drop, untuk mengetahui apakah ada klip yang tertimpa
-  $.global.nugrahaveSnapshot = function () {
-    var seq = getActiveSequence();
-    $.global.nugrahaveBefore = seq ? { id: seq.sequenceID, clips: listVideoClips(seq) } : null;
-    return "ok";
-  };
-
-  function overwrittenTracks(seq) {
-    var before = $.global.nugrahaveBefore;
-    if (!before || before.id !== seq.sequenceID) return [];
-    var now = {}, hit = [], clips = listVideoClips(seq);
-    for (var i = 0; i < clips.length; i++) now[[clips[i].track, clips[i].start, clips[i].end].join("|")] = true;
-    for (var j = 0; j < before.clips.length; j++) {
-      var c = before.clips[j];
-      if (!now[[c.track, c.start, c.end].join("|")]) hit.push("V" + (c.track + 1));
-    }
-    return hit;
-  }
-
-  // Penanda lama yang tertinggal di timeline tidak boleh ikut terpilih
-  function wasThere(nodeId) {
-    var before = $.global.nugrahaveBefore;
-    if (!before) return false;
-    for (var i = 0; i < before.clips.length; i++) {
-      if (before.clips[i].id === nodeId) return true;
-    }
-    return false;
-  }
-
-  $.global.nugrahaveReplaceMarker = function (payloadJson) {
-    try {
-      var payload = JSON.parse(payloadJson);
-      var seq = getActiveSequence();
-      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
-      var marker = null, track = -1;
-      for (var t = 0; t < seq.videoTracks.numTracks && !marker; t++) {
-        var clips = seq.videoTracks[t].clips;
-        for (var i = 0; i < clips.numItems; i++) {
-          if (String(clips[i].name).indexOf(payload.marker) === 0 && !wasThere(clips[i].nodeId)) { marker = clips[i]; track = t; break; }
-        }
-      }
-      if (!marker) return toJson({ ok: false, notFound: true });
-
-      var dropped = track;
-      var ticks = marker.start.ticks;
-      var from = marker.start.seconds;
-      var item = marker.projectItem;
-      marker.remove(false, false);
-      try {
-        var bin = findOrCreateBin("Nugrahave Drop");
-        item.moveBin(bin);
-        bin.deleteBin();
-      } catch (_) {}
-
-      var to = from + (Number(payload.duration) || 10);
-      var audio = findAudioTrack(seq, from, to);
-      if (audio < 0) return toJson({ ok: false, error: NO_AUDIO });
-      var clip = seq.importMGT(payload.assetPath, ticks, track, audio);
-      if (!clip) return toJson({ ok: false, error: "importMGT gagal untuk file ini." });
-
-      var actual = track, placed = listVideoClips(seq);
-      for (var p = 0; p < placed.length; p++) {
-        if (placed[p].id === clip.nodeId) actual = placed[p].track;
-      }
-      var note = "";
-      if (actual !== track) note += " Premiere menaruhnya di V" + (actual + 1) + ", bukan V" + (track + 1) + ".";
-      return toJson({ ok: true, message: "MOGRT dipasang di V" + (actual + 1) + " @ " + from.toFixed(2) + "s." + note });
-    } catch (e) {
-      return toJson({ ok: false, error: e.toString() });
-    }
-  };
-
-  // Impor media ke bin lalu pilih, agar tinggal diseret ke slot di panel Properties
-  // Hanya membaca: nilai slot media dan item yang terpilih di panel Project
-  $.global.nugrahaveProbeMedia = function (payloadJson) {
-    try {
-      var data = JSON.parse(payloadJson);
-      var seq = getActiveSequence();
-      var selection = seq ? seq.getSelection() : null;
-      if (!selection || !selection.length) return toJson({ ok: false, error: "Pilih klip MOGRT di Timeline." });
-      var prop = selection[0].components[data.componentIndex].properties[data.propertyIndex];
-      var picked = [], items = [];
-      try { picked = app.getCurrentProjectViewSelection() || []; } catch (_) {}
-      for (var i = 0; i < picked.length; i++) {
-        var info = { name: String(picked[i].name), nodeId: String(picked[i].nodeId), treePath: String(picked[i].treePath) };
-        try { info.mediaPath = String(picked[i].getMediaPath()); } catch (_) {}
-        items.push(info);
-      }
-      return toJson({ ok: true, version: String(app.version), value: String(prop.getValue()), items: items });
-    } catch (e) {
-      return toJson({ ok: false, error: e.toString() });
-    }
-  };
-
   $.global.nugrahaveImportMedia = function (payloadJson) {
     try {
       var path = JSON.parse(payloadJson).path;
@@ -441,9 +235,7 @@
       }
       var bin = findOrCreateBin("Nugrahave Media");
       if (!app.project.importFiles([path], true, bin, false)) return toJson({ ok: false, error: "Impor gagal." });
-      var item = bin.children[bin.children.numItems - 1];
-      try { item.select(); } catch (_) {}
-      return toJson({ ok: true, name: item.name });
+      return toJson({ ok: true, name: new File(path).name });
     } catch (e) {
       return toJson({ ok: false, error: e.toString() });
     }
@@ -505,68 +297,53 @@
     }
   };
 
+  // Never insert a temporary clip or change the user's track layout.
+  function freeTail(tracks, from, above) {
+    for (var t = tracks.numTracks - 1; t >= 0; t--) {
+      var track = tracks[t], clear = true;
+      for (var i = 0; i < track.clips.numItems; i++) {
+        if (!(track.clips[i].end.seconds <= from)) { clear = false; break; }
+      }
+      if (!clear && above) break;
+      if (clear && !track.isLocked() && (!track.isMuted || !track.isMuted())) return t;
+    }
+    return -1;
+  }
+
   $.global.nugrahaveApplyPreset = function (payloadJson) {
     try {
-      var payload = JSON.parse(payloadJson);
+      var file = JSON.parse(payloadJson).assetPath;
       var seq = getActiveSequence();
-      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
-      if (!payload.assetPath) return toJson({ ok: false, error: "Preset belum memiliki file aset." });
-
-      var assetPath = String(payload.assetPath);
-      var lowerPath = assetPath.toLowerCase();
-      var playerPos = seq.getPlayerPosition();
-      var timeSec = playerPos.seconds;
-      var ticks = playerPos.ticks;
-
-      if (lowerPath.indexOf(".mogrt") !== -1) {
-        var endSec = timeSec + (Number(payload.duration) || 10);
-        var trackIdx = findVideoTrack(seq, timeSec, endSec, false);
-        if (trackIdx < 0) return toJson({ ok: false, error: NO_TRACK });
-        var audioIdx = findAudioTrack(seq, timeSec, endSec);
-        if (audioIdx < 0) return toJson({ ok: false, error: NO_AUDIO });
-        var mgtItem = null;
-        try { mgtItem = seq.importMGT(assetPath, ticks, trackIdx, audioIdx); } catch (_) {}
-        if (mgtItem) {
-          return toJson({ ok: true, message: "MOGRT dipasang di V" + (trackIdx + 1) + " @ " + timeSec.toFixed(2) + "s." });
-        }
-        return toJson({ ok: false, error: "importMGT gagal (cek apakah file MOGRT valid)." });
-      }
-
-      var targetBin = findOrCreateBin("Nugrahave Presets");
-      var beforeCount = targetBin.children.numItems;
-      var imported = app.project.importFiles([assetPath], true, targetBin, false);
-      if (!imported) return toJson({ ok: false, error: "Gagal mengimpor file aset ke project." });
-
-      var clipItem = targetBin.children.numItems > beforeCount
-        ? targetBin.children[targetBin.children.numItems - 1]
-        : null;
-      if (!clipItem) return toJson({ ok: false, error: "Item hasil import tidak ditemukan di bin." });
-
-      var clipSec = 10;
-      try { clipSec = clipItem.getOutPoint().seconds - clipItem.getInPoint().seconds || 10; } catch (_) {}
-      var trackIdx2 = findVideoTrack(seq, timeSec, timeSec + clipSec, true);
-      if (trackIdx2 < 0) return toJson({ ok: false, error: NO_TRACK });
-      seq.videoTracks[trackIdx2].overwriteClip(clipItem, timeSec);
-      return toJson({ ok: true, message: "Preset dipasang di V" + (trackIdx2 + 1) + " @ " + timeSec.toFixed(2) + "s." });
-    } catch (e) {
-      return toJson({ ok: false, error: e.toString() });
-    }
+      if (!seq || !file || !(new File(file)).exists || !/\.mogrt$/i.test(file))
+        throw Error("Periksa sequence aktif dan file MOGRT.");
+      var pos = seq.getPlayerPosition();
+      var v = freeTail(seq.videoTracks, pos.seconds, true);
+      var a = freeTail(seq.audioTracks, pos.seconds, false);
+      if (v < 0 || a < 0) throw Error("Siapkan track " + (v < 0 ? "video paling atas" : "audio") +
+        " yang aktif, tidak terkunci, dan kosong dari playhead hingga akhir.");
+      var item = seq.importMGT(file, pos.ticks, v, a);
+      if (!item) throw Error("Premiere gagal memasang MOGRT.");
+      return toJson({ok:true, message:"MOGRT dipasang pada " + pos.seconds.toFixed(2) + " detik."});
+    } catch (e) { return toJson({ok:false, error:e.toString()}); }
   };
 
-  $.global.nugrahaveGetSelectionSignature = function () {
-    try {
-      var seq = getActiveSequence();
-      if (!seq) return "NO_SEQ";
-      var sel = seq.getSelection();
-      if (!sel || sel.length === 0) return "NONE";
-      var c = sel[0];
-      var compCount = c.components ? c.components.numItems : 0;
-      var startSec = c.start ? c.start.seconds : 0;
-      return String(c.name || "") + "|" + compCount + "|" + startSec.toFixed(3);
-    } catch (e) {
-      return "ERR";
+  function scope(seq) {
+    var id = app.project.documentID || app.project.path;
+    if (!id || !seq || !seq.sequenceID) throw Error("Simpan project dan aktifkan sequence.");
+    return toJson([String(id), String(seq.sequenceID)]);
+  }
+
+  function identity(seq, clip) {
+    if (clip.nodeId == null || clip.nodeId === "") throw Error("ID klip tidak tersedia.");
+    var shape = [];
+    for (var i = 0; i < clip.components.numItems; i++) {
+      var c = clip.components[i], fields = [];
+      if (c.properties) for (var j = 0; j < c.properties.numItems; j++)
+        fields.push(String(c.properties[j].displayName));
+      shape.push([String(c.matchName), String(c.displayName), fields]);
     }
-  };
+    return toJson([scope(seq), String(clip.nodeId), String(clip.mediaType), shape]);
+  }
 
   $.global.nugrahaveGetSelectedEffects = function () {
     try {
@@ -623,6 +400,7 @@
 
       return toJson({
         ok: true,
+        target: identity(seq, clip),
         signature: String(clip.name || "") + "|" + comps.length,
         clipName: clip.name || "Selected Clip",
         isMogrt: isMogrt,
@@ -633,22 +411,8 @@
     }
   };
 
-  $.global.nugrahaveSetEffectProperty = function (payloadJson) {
+  function setProperty(prop, data) {
     try {
-      var data = JSON.parse(payloadJson);
-      var seq = getActiveSequence();
-      if (!seq) return toJson({ ok: false, error: "Tidak ada Sequence aktif." });
-
-      var selection = seq.getSelection();
-      if (!selection || selection.length === 0) return toJson({ ok: false, error: "Pilih minimal satu klip di timeline." });
-
-      var clip = selection[0];
-      var comp = clip.components[data.componentIndex];
-      if (!comp) return toJson({ ok: false, error: "Component tidak ditemukan." });
-
-      var prop = comp.properties[data.propertyIndex];
-      if (!prop) return toJson({ ok: false, error: "Property tidak ditemukan." });
-
       var val = data.value;
       if (data.kind === "color" && val && typeof val === "object") {
         if (typeof prop.setColorValue === "function") prop.setColorValue(255, val.r, val.g, val.b, true);
@@ -675,7 +439,7 @@
               return toJson({ ok: true });
             }
           }
-        } catch (_) {}
+        } catch (parseError) { throw parseError; }
         if (data.field !== "text") {
           return toJson({ ok: false, error: "Format teks MOGRT tidak terbaca; gaya tidak diubah." });
         }
@@ -690,10 +454,10 @@
   };
 
   // ---- Riwayat undo/redo: perubahan lewat skrip tidak tercatat di undo Premiere
-  var undoStack = [], redoStack = [];
 
-  function readProp(prop) {
-    try {
+
+  function readProp(prop, isColor) {
+    if (isColor) try {
       if (typeof prop.getColorValue === "function") {
         var argb = prop.getColorValue();
         if (argb && argb.length === 4) return { color: [argb[0], argb[1], argb[2], argb[3]] };
@@ -707,65 +471,93 @@
     else prop.setValue(saved.value, true);
   }
 
-  var setProperty = $.global.nugrahaveSetEffectProperty;
+  var histories = {};
+  function history(seq) {
+    var key = scope(seq);
+    if (!histories[key]) histories[key] = {undo:[], redo:[]};
+    return histories[key];
+  }
+
+  function same(a, b) { return toJson(a) === toJson(b); }
+
   $.global.nugrahaveSetEffectProperty = function (payloadJson) {
-    var entry = null, prop = null;
     try {
-      var data = JSON.parse(payloadJson);
-      var clip = getActiveSequence().getSelection()[0];
-      prop = clip.components[data.componentIndex].properties[data.propertyIndex];
-      entry = { group: data.group, clip: clip.nodeId, comp: data.componentIndex, prop: data.propertyIndex, before: readProp(prop), time: new Date().getTime() };
-    } catch (_) {}
-    var result = setProperty(payloadJson);
-    if (entry) {
-      try {
-        entry.after = readProp(prop);
-        var last = undoStack[undoStack.length - 1];
-        // Geseran beruntun pada parameter yang sama dihitung satu langkah
-        if (last && last.clip === entry.clip && last.comp === entry.comp && last.prop === entry.prop && entry.time - last.time < 1000) {
-          last.after = entry.after;
-          last.time = entry.time;
-        } else {
-          undoStack.push(entry);
-          if (undoStack.length > 100) undoStack.shift();
+      var data = JSON.parse(payloadJson), seq = getActiveSequence();
+      var clip = seq.getSelection()[0];
+      if (!clip || identity(seq, clip) !== data.target) throw Error("Pilihan berubah. Tekan Sync.");
+      var prop = clip.components[data.componentIndex].properties[data.propertyIndex];
+      var before = readProp(prop, data.kind === "color"), h = history(seq);
+      var result = setProperty(prop, data);
+      if (!JSON.parse(result).ok) return result;
+      var after = readProp(prop, before.color);
+      if (same(before, after)) return result;
+      var last = h.undo[h.undo.length - 1], time = new Date().getTime();
+      if (!data.group && last && !last.group && last.target === data.target &&
+          last.comp === data.componentIndex && last.prop === data.propertyIndex &&
+          last.field === data.field && time - last.time < 1000 && same(last.after, before)) {
+        last.after = after;
+        last.time = time;
+        if (same(last.before, after)) h.undo.pop();
+      } else {
+        h.undo.push({target:data.target, id:String(clip.nodeId), media:String(clip.mediaType),
+          comp:data.componentIndex, prop:data.propertyIndex, field:data.field, group:data.group,
+          before:before, after:after, time:time});
+        while (h.undo.length > 100) {
+          var old = h.undo.shift();
+          while (old.group && h.undo.length && h.undo[0].group === old.group) h.undo.shift();
         }
-        redoStack = [];
-      } catch (_) {}
-    }
-    return result;
+      }
+      h.redo = [];
+      return result;
+    } catch (e) { return toJson({ok:false, error:e.toString()}); }
   };
 
-  function findClipById(seq, nodeId) {
-    for (var t = 0; t < seq.videoTracks.numTracks; t++) {
-      var clips = seq.videoTracks[t].clips;
-      for (var i = 0; i < clips.numItems; i++) {
-        if (clips[i].nodeId === nodeId) return clips[i];
+  function findClip(seq, entry) {
+    var sets = [seq.videoTracks, seq.audioTracks];
+    for (var k = 0; k < sets.length; k++) {
+      var tracks = sets[k];
+      for (var t = 0; t < tracks.numTracks; t++) {
+        var clips = tracks[t].clips;
+        for (var i = 0; i < clips.numItems; i++) {
+          var clip = clips[i];
+          if (String(clip.nodeId) === entry.id && String(clip.mediaType) === entry.media &&
+              identity(seq, clip) === entry.target) return clip;
+        }
       }
     }
-    return null;
+    throw Error("Klip atau susunan efek berubah. Tekan Sync.");
   }
 
   $.global.nugrahaveHistory = function (direction) {
     try {
-      var from = direction === "redo" ? redoStack : undoStack;
-      var to = direction === "redo" ? undoStack : redoStack;
-      if (!from.length) return toJson({ ok: false, error: "Tidak ada perubahan untuk di-" + direction + "." });
-      var entry = from[from.length - 1];
-      var clip = findClipById(getActiveSequence(), entry.clip);
-      if (!clip) return toJson({ ok: false, error: "Klipnya tidak ada di sequence aktif." });
-      // Perubahan satu kelompok (mis. dua parameter Blend Mode) dibatalkan bersamaan
-      var group = entry.group;
-      do {
-        entry = from[from.length - 1];
-        writeProp(clip.components[entry.comp].properties[entry.prop], direction === "redo" ? entry.after : entry.before);
-        from.pop();
-        entry.time = 0;
-        to.push(entry);
-      } while (group && from.length && from[from.length - 1].group === group);
-      return toJson({ ok: true });
-    } catch (e) {
-      return toJson({ ok: false, error: e.toString() });
-    }
+      var seq = getActiveSequence(), h = history(seq), redo = direction === "redo";
+      var from = redo ? h.redo : h.undo, to = redo ? h.undo : h.redo;
+      if (!from.length) throw Error("Riwayat " + direction + " kosong.");
+      var top = from[from.length - 1], clip = findClip(seq, top), steps = [];
+      for (var i = from.length - 1; i >= 0; i--) {
+        var entry = from[i];
+        if (entry !== top && (!top.group || entry.group !== top.group || entry.target !== top.target)) break;
+        var prop = clip.components[entry.comp].properties[entry.prop];
+        var now = readProp(prop, entry.before.color);
+        if (!same(now, redo ? entry.before : entry.after)) throw Error("Nilai berubah di luar panel. Riwayat tidak diterapkan.");
+        steps.push({prop:prop, now:now, next:redo ? entry.after : entry.before});
+      }
+      try {
+        for (var j = 0; j < steps.length; j++) {
+          writeProp(steps[j].prop, steps[j].next);
+          if (!same(readProp(steps[j].prop, steps[j].now.color), steps[j].next)) throw Error("Perubahan ditolak Premiere.");
+        }
+      } catch (failure) {
+        for (; j >= 0; j--) try { writeProp(steps[j].prop, steps[j].now); } catch (_) {}
+        throw failure;
+      }
+      for (var n = 0; n < steps.length; n++) {
+        var moved = from.pop();
+        moved.time = 0;
+        to.push(moved);
+      }
+      return toJson({ok:true});
+    } catch (e) { return toJson({ok:false, error:e.toString()}); }
   };
 
   // ---- Ukuran frame & sumber, untuk menampilkan Position/Anchor Point dalam piksel

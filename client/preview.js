@@ -22,7 +22,10 @@ const infoCache = new Map();
 
 // Durasi, teks contoh, dan thumbnail bawaan MOGRT
 function mogrtInfo(file) {
-  if (infoCache.has(file)) return infoCache.get(file);
+  let key;
+  try { key = fileKey(file); } catch (_) { return {duration:0, texts:[], thumb:""}; }
+  const cached = infoCache.get(file);
+  if (cached && cached.key === key) return cached.info;
   const info = { duration: 0, texts: [], thumb: "" };
   const definition = readZipEntry(file, "definition.json");
   if (definition) {
@@ -39,7 +42,8 @@ function mogrtInfo(file) {
   }
   const png = readZipEntry(file, "thumb.png");
   if (png) info.thumb = `data:image/png;base64,${png.toString("base64")}`;
-  infoCache.set(file, info);
+  infoCache.set(file, {key,info});
+  if (infoCache.size > 120) infoCache.delete(infoCache.keys().next().value);
   return info;
 }
 
@@ -77,7 +81,7 @@ function buildPreview(box, card, preset) {
   const info = isMogrt ? mogrtInfo(preset.assetPath) : { texts: [], thumb: "" };
   const own = sidecars(preset.assetPath);
   const rendered = renderedPath(preset);
-  if (fs.existsSync(rendered)) {
+  if (isMogrt && previewState(preset) === "ok") {
     spritePreview(box, card, rendered, info.duration);
     return;
   }
@@ -131,13 +135,13 @@ const previewsDir = path.join(dataDir, "previews");
 let labels = {};
 let previewLocation = "library";
 let focusFolder = "";
-let busy = false;
+
 let menuEl = null;
 
 // Kunci cache: berubah jika file sumber diganti
 const fileKey = (file) => {
   const stat = fs.statSync(file);
-  return `${stat.size}-${Math.round(stat.mtimeMs)}`;
+  return `${stat.size}-${stat.mtimeMs}-${stat.ctimeMs}`;
 };
 
 // "ok", "stale" (preset berubah), atau "none"
@@ -147,7 +151,7 @@ function previewState(preset) {
   try {
     return fs.readFileSync(`${output}.key`, "utf8") === fileKey(preset.assetPath) ? "ok" : "stale";
   } catch (_) {
-    return "ok";
+    return "stale";
   }
 }
 
@@ -156,29 +160,6 @@ const renderedPath = (p) => previewLocation === "beside"
   : path.join(previewsDir, `${safeName(p.id)}.sprite.jpg`);
 const COLS = 6;
 const FRAMES = 24;
-
-const loadImage = (file) => new Promise((resolve, reject) => {
-  const img = new Image();
-  img.onload = () => resolve(img);
-  img.onerror = () => reject(new Error("Frame tidak bisa dibaca."));
-  img.src = `${fileUrl(file)}?t=${Date.now()}`;
-});
-
-// Gabungkan frame PNG menjadi satu gambar kecil, lalu hapus PNG-nya
-async function buildSprite(files, output) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 320 * COLS;
-  canvas.height = 180 * (FRAMES / COLS);
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  for (let i = 0; i < files.length; i++) {
-    const img = await loadImage(files[i]);
-    ctx.drawImage(img, (i % COLS) * 320, Math.floor(i / COLS) * 180, 320, 180);
-  }
-  const jpg = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
-  fs.writeFileSync(output, Buffer.from(jpg, "base64"));
-}
 
 function spritePreview(box, card, file, duration) {
   const view = document.createElement("div");

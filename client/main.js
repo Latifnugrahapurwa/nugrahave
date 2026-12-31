@@ -1,12 +1,18 @@
 if (refreshBtnEl) refreshBtnEl.addEventListener("click", () => { lastSignature = ""; syncSelectedClipEffects(true); });
 
-csInterface.addEventListener("com.adobe.csxs.events.PremiereSequenceSelectionChanged", () => syncSelectedClipEffects(true));
-csInterface.addEventListener("documentAfterActivate", () => syncSelectedClipEffects(true));
-setInterval(() => {
-  if (panelEffectsEl.classList.contains("active")) {
-    syncSelectedClipEffects(false);
-  }
-}, 700);
+const editorActive = () => panelEffectsEl.classList.contains("active") && !document.hidden;
+function selectionChanged() {
+  if (editorActive()) syncSelectedClipEffects(true);
+}
+csInterface.addEventListener("com.adobe.csxs.events.PremiereSequenceSelectionChanged", selectionChanged);
+csInterface.addEventListener("documentAfterActivate", selectionChanged);
+document.addEventListener("visibilitychange", selectionChanged);
+async function pollEditor() {
+  const before = lastSignature;
+  try { if (editorActive()) await syncSelectedClipEffects(false); }
+  finally { setTimeout(pollEditor, before === lastSignature ? 2300 : 900); }
+}
+setTimeout(pollEditor, 1500);
 
 let searchTimer = null;
 searchInputEl.addEventListener("input", () => {
@@ -22,6 +28,8 @@ try {
 applySize();
 sizeEl.addEventListener("input", () => {
   applySize();
+  presetListEl.scrollTop = 0;
+  drawGrid(true);
   try {
     localStorage.setItem("cardSize", sizeEl.value);
   } catch (_) {}

@@ -1,21 +1,34 @@
-function walkDirRecursive(dir, rootFolderName, outList) {
-  let entries = [];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch (_) {
-    return;
-  }
-  for (const ent of entries) {
-    const fullPath = path.join(dir, ent.name);
-    if (ent.isDirectory()) {
-      walkDirRecursive(fullPath, `${rootFolderName}/${ent.name}`, outList);
-    } else {
-      const ext = path.extname(ent.name).toLowerCase();
-      if (ALLOWED_EXT.has(ext)) {
-        outList.push({ fullPath, fileName: ent.name, folderName: rootFolderName, ext });
-      }
+const io = fs.promises;
+let activeJob = "";
+async function exclusiveJob(name, task) {
+  if (activeJob) return setStatus(activeJob + " masih berjalan.");
+  activeJob = name;
+  try { await task(); }
+  catch (e) { setStatus(name + " gagal. " + e.message); }
+  finally { activeJob = ""; }
+}
+
+async function walkDirRecursive(dir, folder, list) {
+  for (const entry of await io.readdir(dir, {withFileTypes:true})) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) await walkDirRecursive(file, folder + "/" + entry.name, list);
+    else if (entry.isFile()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (ALLOWED_EXT.has(ext)) list.push({fullPath:file, fileName:entry.name, folderName:folder, ext});
     }
   }
+}
+
+async function equivalent(a, b) {
+  try {
+    if ((await io.stat(a)).size !== (await io.stat(b)).size) return false;
+    const digest = async file => {
+      const hash = require("crypto").createHash("sha256");
+      for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+      return hash.digest("hex");
+    };
+    return (await digest(a)) === (await digest(b));
+  } catch (e) { if (e.code === "ENOENT") return false; throw e; }
 }
 
 function esc(value) {
@@ -28,7 +41,23 @@ const toAbs = (rel) => (rel ? path.resolve(dataDir, rel) : "");
 
 function sameFile(a, b) {
   try {
-    return fs.statSync(a).size === fs.statSync(b).size && fs.readFileSync(a).equals(fs.readFileSync(b));
+    const size = fs.statSync(a).size;
+    if (size !== fs.statSync(b).size) return false;
+    const x = Buffer.alloc(65536), y = Buffer.alloc(65536);
+    let left, right;
+    try {
+      left = fs.openSync(a, "r");
+      right = fs.openSync(b, "r");
+      for (let i = 0; i < size; i += x.length) {
+        const n = Math.min(x.length, size - i);
+        if (fs.readSync(left,x,0,n,i) !== n || fs.readSync(right,y,0,n,i) !== n ||
+            !x.slice(0,n).equals(y.slice(0,n))) return false;
+      }
+      return true;
+    } finally {
+      if (left !== undefined) fs.closeSync(left);
+      if (right !== undefined) fs.closeSync(right);
+    }
   } catch (_) {
     return false;
   }
@@ -113,6 +142,7 @@ function loadPresets() {
 }
 
 function updateData(change) {
+  if (activeJob) throw Error(activeJob + " masih berjalan.");
   const data = readUserData();
   change(data);
   writeJsonSafe(userManifestPath, data);
@@ -129,67 +159,61 @@ function showInExplorer(dir) {
   execFile(process.platform === "darwin" ? "open" : "explorer", [dir]);
 }
 
-function removeFolder(folder) {
-  if (!window.confirm(`Hapus folder "${folder}" dari library? Salinan file di Nugrahave ikut dihapus, file sumber asli tidak.`)) return;
-  updateData((data) => {
-    const gone = data.presets.filter((p) => inside({ folder: p.folder || p.category || "User" }, folder));
-    data.presets = data.presets.filter((p) => !gone.includes(p));
-    const kept = new Set(data.presets.map((p) => toAbs(p.assetPath)));
-    gone.forEach((p) => {
-      data.removed.push(p.id);
-      const file = toAbs(p.assetPath);
-      if (!kept.has(file) && file.startsWith(userAssetsDir + path.sep)) {
-        try { fs.unlinkSync(file); } catch (_) {}
-      }
-    });
-    delete data.labels[folder];
-  });
-  selectedFolder = "ALL";
-  focusFolder = "";
-  renderSidebarAndGrid();
-  setStatus(`Folder "${folder}" dihapus.`);
+function cleanupOwned(gone, kept) {
+  const keep = new Set(), pending = new Set();
+  const lower = f => path.resolve(f).toLowerCase();
+  const collect = (p, set) => {
+    const asset = toAbs(p.assetPath);
+    if (!asset) return;
+    const base = asset.slice(0, -path.extname(asset).length);
+    const sprites = [base + ".sprite.jpg", path.join(previewsDir, safeName(p.id) + ".sprite.jpg")];
+    const add = f => set.add(set === keep ? lower(f) : f);
+    // Video imports can still be referenced by Premiere projects.
+    if (p.type === "mogrt" || set === keep) add(asset);
+    PREVIEW_EXT.forEach(ext => add(base + ext));
+    sprites.forEach(f => { add(f); add(f + ".key"); });
+  };
+  kept.forEach(p => collect(p, keep));
+  gone.forEach(p => { collect(p, pending); infoCache.delete(toAbs(p.assetPath)); });
+  const markers = path.join(dataDir, "cache", "markers");
+  if (fs.existsSync(markers)) for (const name of fs.readdirSync(markers)) {
+    if (gone.some(p => name.startsWith("__nugrahave_drop_" + safeName(p.id) + "_")) &&
+        /_[0-9]+-[0-9]+[.]avi$/.test(name)) pending.add(path.join(markers,name));
+  }
+  let failed = 0;
+  for (const file of pending) {
+    if (keep.has(lower(file)) || !fs.existsSync(file)) continue;
+    try {
+      const real = fs.realpathSync(file);
+      if (![userAssetsDir, previewsDir, markers].some(root => file.startsWith(root + path.sep) &&
+          real.startsWith(path.resolve(root) + path.sep))) continue;
+      fs.unlinkSync(file);
+    } catch (_) { failed++; }
+  }
+  return failed;
 }
 
-async function renderPreviews(folder, onlyMissing) {
-  if (busy) return;
-  const list = allPresets.filter((p) => (folder === "ALL" || inside(p, folder)) && p.type === "mogrt" &&
-    (!onlyMissing || previewState(p) !== "ok"));
-  if (!list.length) {
-    setStatus("Tidak ada pratinjau yang perlu dirender.");
-    return;
-  }
-  if (!window.confirm(`Render ${list.length} pratinjau? Tiap preset dipasang sementara di sequence aktif lalu dihapus lagi. Disarankan memakai project kosong, dan jangan sentuh timeline selama proses.`)) return;
-  busy = true;
-  let done = 0;
-  let error = "";
-  for (const preset of list) {
-    setStatus(`Render ${done + 1}/${list.length}: ${preset.name}...`);
-    const output = renderedPath(preset);
-    fs.mkdirSync(path.dirname(output), { recursive: true });
-    const frames = Array.from({ length: FRAMES }, (_, i) =>
-      path.join(dataDir, "tmp", `frame_${String(i).padStart(2, "0")}.png`));
-    fs.mkdirSync(path.join(dataDir, "tmp"), { recursive: true });
-    const payload = escapeJsString(JSON.stringify({
-      assetPath: preset.assetPath,
-      duration: mogrtInfo(preset.assetPath).duration,
-      frames
-    }));
-    const res = await evalHost(`nugrahaveRenderPreview('${payload}')`);
-    try {
-      if (!res || !res.ok) throw new Error((res && res.error) || "Gagal merender.");
-      await buildSprite(frames, output);
-      fs.writeFileSync(`${output}.key`, fileKey(preset.assetPath));
-    } catch (e) {
-      error = e.message;
-      break;
-    } finally {
-      frames.forEach((f) => { try { fs.unlinkSync(f); } catch (_) {} });
-    }
-    done++;
-  }
-  busy = false;
-  renderSidebarAndGrid();
-  setStatus(error ? `Render berhenti (${done}/${list.length}): ${error}` : `${done} pratinjau dirender.`);
+function removeFolder(folder) {
+  if (activeJob) return setStatus(activeJob + " masih berjalan.");
+  if (!window.confirm("Hapus " + folder + " dari library beserta salinan MOGRT dan preview? Salinan video tetap disimpan untuk project Premiere.")) return;
+  const data = readUserData();
+  const belongs = p => inside({folder:p.folder || p.category || "User"}, folder);
+  const gone = data.presets.filter(belongs);
+  data.presets = data.presets.filter(p => !belongs(p));
+  gone.forEach(p => data.removed.push(p.id));
+  Object.keys(data.labels).forEach(f => { if (inside({folder:f},folder)) delete data.labels[f]; });
+  writeJsonSafe(userManifestPath, data);
+  selectedFolder = "ALL";
+  focusFolder = "";
+  try {
+    const failed = cleanupOwned(gone, data.presets);
+    setStatus(failed ? failed + " file gagal dibersihkan." : "Folder dihapus dari library.");
+  } finally { loadPresets(); }
+}
+
+function renderPreviews(folder, onlyMissing) {
+  return renderInBackground(allPresets.filter(p => p.type === "mogrt" &&
+    (folder === "ALL" || inside(p, folder)) && (!onlyMissing || previewState(p) !== "ok")));
 }
 
 function openMenu(folder, x, y) {
@@ -314,6 +338,7 @@ function renderTree(q) {
             selectedFolder = p.folder;
             renderSidebarAndGrid();
           }
+          revealCard(p.id);
           const card = cardById.get(p.id);
           if (!card) return;
           cardById.forEach((c) => c.classList.remove("selected"));
@@ -321,7 +346,7 @@ function renderTree(q) {
           card.scrollIntoView({ block: "nearest" });
         });
         file.addEventListener("dblclick", () => applyPreset(p));
-        makeDraggable(file, p);
+
       });
     });
   };
