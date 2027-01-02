@@ -376,21 +376,22 @@ function nativeFixture(t){
 }
 test("one native file drag from card and one replacement without a dialog",async t=>{
   const run=nativeFixture(t);
-  await run("handlers.mousedown(press)");
+  assert.equal(run("typeof handlers.mousedown"),"undefined");
   run("handlers.dragstart(dragEvent)");
   assert.ok(run("card.draggable && cursorJob.phase==='drag'"));
-  assert.match(run('payloads["com.adobe.cep.dnd.file.0"]'),/NV_Duration_4567\.mov$/);
-  await run("const done=cursorJob.done;handlers.dragend();done");
-  assert.equal(run("calls.join()"),"arm,finish");
+  assert.match(run('payloads["com.adobe.cep.dnd.file.0"]'),/NV_Duration_4567_[a-f0-9]{24}\.mov$/);
+  await run("handlers.dragend()");
+  assert.equal(run("calls.join()"),"finish");
   assert.equal(run("usageOf(graphic).count"),1);
 });
-test("early drag exports no media and recovers after a delayed reply",async t=>{
+test("immediate drag uses transparent canvas and a unique duration file per gesture",async t=>{
   const run=nativeFixture(t);
-  run(`let reply;const first=cursorCall;cursorCall=req=>req.action==="arm"?new Promise(r=>reply=r):first(req);
-    const pending=handlers.mousedown(press);handlers.dragstart(dragEvent)`);
-  assert.ok(run("dragEvent.cancelled && !Object.keys(payloads).length"));
-  await run('reply({ok:true,lanes:"V2"});pending');
-  assert.ok(run('!cursorJob && calls.join()==="cancel"'));
+  run(`let ghost;dragEvent.dataTransfer.setDragImage=(el,x,y)=>ghost=[el,x,y];
+    handlers.dragstart(dragEvent);const firstFile=cursorJob.request.file`);
+  assert.ok(run('ghost[0]===document.getElementById("dragGhost") && !ghost[1] && !ghost[2]'));
+  await run("settleCursor(cursorJob,false)");
+  run("handlers.dragstart(dragEvent)");
+  assert.ok(run("firstFile!==cursorJob.request.file && calls.length===0"));
 });
 test("video duration is encoded in the MOV; no overlay or screen capture",t=>{
   const run=nativeFixture(t);
@@ -438,14 +439,29 @@ test("playhead Add accepts exact gap and occupied audio for silent template",()=
   h.seq.videoTracks[0].transitions=list({start:{seconds:3.9},end:{seconds:4.1}});
   assert.equal(call({token:plan.token}).ok,false);
 });
-test("Add after a cancelled click waits for host unlock",async t=>{
+test("Add works independently of drag",async t=>{
   const run=nativeFixture(t);
-  await run("handlers.mousedown(press)");
+  assert.equal(run("typeof handlers.mousedown"),"undefined");
   await run("applyPreset(graphic)");
-  assert.equal(run("calls.join()"),"arm,cancel");
+  assert.equal(run("calls.join()"),"");
   assert.equal(run("scripts.length"),2);
   assert.match(run("scripts[0]"),/4.567/);
 });
 test("property color channels are rounded to valid hexadecimal",t=>{
   assert.equal(panel(t).run("rgbToHex(10.6,0,255.1)"),"#0b00ff");
+});
+test("Add checks V1 up, skips a short V3 gap, picks exact V4 gap before empty V5",()=>{
+  const h=setup(),calls=[];
+  const clip=(a,b)=>({start:{seconds:a},end:{seconds:b}});
+  h.seq.videoTracks=list(track(clip(0,7)),track(clip(.5,2)),track(clip(3.99,9)),track(clip(0,1),clip(4,7)),track());
+  h.seq.timebase="8467200000";h.seq.importMGT=(...args)=>{calls.push(args);return {}};
+  const call=q=>JSON.parse(h.api.nugrahaveApplyPreset(JSON.stringify({assetPath:"x.mogrt",duration:3,audio:false,...q})));
+  const plan=call({preview:true});assert.equal(plan.video,4);
+  assert.ok(call({token:plan.token}).ok);assert.deepEqual(calls,[["x.mogrt","123",3,0]]);
+  h.seq.videoTracks[3].clips=list(clip(3,5));
+  assert.equal(call({token:plan.token}).ok,false);
+  assert.equal(call({preview:true}).video,5);
+  h.seq.videoTracks[0].clips=list(clip(4,5));
+  assert.equal(call({preview:true}).video,1);
+  assert.equal(calls.length,1);
 });

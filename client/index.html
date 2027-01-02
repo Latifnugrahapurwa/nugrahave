@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nugrahave 14.7.1</title>
+  <title>Nugrahave 14.8.0</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -81,9 +81,7 @@
     </div>
     <div id="workArea"></div>
   </section>
-  <section id="cursorBox" hidden><span id="cursorNote"></span>
-    <button class="btn" id="cursorStop">Pulihkan kunci</button>
-  </section>
+  <canvas id="dragGhost" width="1" height="1" aria-hidden="true" style="position:fixed;top:0;left:0;pointer-events:none"></canvas>
   <footer id="statusBar" role="status" aria-live="polite" class="statusbar">Siap.</footer>
 
   <script src="./CSInterface.js"></script>

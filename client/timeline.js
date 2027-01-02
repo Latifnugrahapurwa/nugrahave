@@ -23,10 +23,10 @@ function nativeMovie(seconds){
     box("dinf",full("dref",u32(1),box("alis",u32(1)))),samples);
   return Buffer.concat([ft,box("mdat",payload),box("moov",header,box("trak",track,box("mdia",media,handler,minf)))]);
 }
-function movieFor(seconds){
+function movieFor(seconds,id){
   const dir=path.join(dataDir,"drag-media");
   if(!Number.isFinite(seconds)||seconds<1/120||seconds>300)throw Error("Durasi MOGRT tidak didukung.");
-  const file=path.join(dir,"NV_Duration_"+Math.round(seconds*1000)+".mov");
+  const file=path.join(dir,"NV_Duration_"+Math.round(seconds*1000)+"_"+id+".mov");
   if(!fs.existsSync(file)){
     fs.mkdirSync(dir,{recursive:true});
     const tmp=file+"."+require("crypto").randomBytes(8).toString("hex")+".tmp";

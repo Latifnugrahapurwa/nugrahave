@@ -234,8 +234,6 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .add-overlay { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px; max-width:calc(100% - 8px); z-index:4; }
 .add-overlay button { padding:4px 6px; }
 .add-overlay button:not(:last-child) { background:#25475e; color:#c8edff; }
- .card.checking { border-color:#e2b451; cursor:progress; }
-.card.guarded { border-color:#57bdff; box-shadow:inset 0 0 0 1px #57bdff; cursor:grab; }
 
 /* Browse 14.2 */
 :root { color-scheme:dark; --line:#343639; --accent:#77baff; }
@@ -285,8 +283,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .preset-grid { overflow-y:auto; padding:0 10px 10px; }
 .preset-grid .card { border:1px solid #33363b; background:#212429; border-radius:6px; }
 .preset-grid .card:hover { border-color:#5687b8; }
-.preset-grid .card.guarded,.preset-grid .card.selected { border-color:#70bbff; }
-.preset-grid .card.checking { border-color:#f2b963; }
+.preset-grid .card.selected { border-color:#70bbff; }
 .preset-grid .preview-box { background:#101113; font-size:11px; color:#b7bfc8; }
 .preset-grid .card-footer { border-top:1px solid #303338; flex-basis:30px; padding:0 8px; }
 .card-title { font-size:11px; font-weight:500; }
@@ -317,7 +314,6 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .topbar-actions > button + button { margin-left:5px; }
 .preset-grid .card { -webkit-user-select:none; user-select:none; }
 .preset-grid .card img,.preset-grid .card video { -webkit-user-drag:none; }
-#cursorBox:not([hidden]) { padding:8px; color:#ffc478; font-size:12px; }
 #cursorStop { margin:4px; }
 #folderNav .chev { width:16px; line-height:25px; }
 #folderNav .nav-name { min-width:0; }

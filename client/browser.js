@@ -34,7 +34,7 @@ function metrics() {
 }
 
 function drawGrid(force = false) {
-  if (cursorJob && ["arming","ready","drag"].includes(cursorJob.phase)) { cursorJob.redraw=true; return; }
+  if (cursorJob && cursorJob.phase==="drag") { cursorJob.redraw=true; return; }
   if (!presetListEl.clientWidth) { lastWindow = ""; return; }
   const {cols, step} = metrics();
   const rows = Math.ceil(gridItems.length / cols);
@@ -83,7 +83,7 @@ function drawGrid(force = false) {
       card.draggable = false;
     }
     if (preset.type === "mogrt") {
-      card.title = preset.name+" · Seret langsung ke Timeline · Klik kanan untuk render AE";
+      card.title = preset.name+" · Seret ke Timeline (dapat menimpa klip) · Klik kanan untuk render AE";
       card.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         renderInBackground([preset]);

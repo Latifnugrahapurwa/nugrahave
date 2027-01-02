@@ -265,7 +265,7 @@ async function exportPack(items,folder) {
 }
 function libraryPage() {
   node("h3","Penempatan MOGRT");
-  node("p","Track diperiksa ulang sebelum impor. Sisakan ruang kosong hingga akhir pada track video atas dan satu track audio.");
+  node("p","Tombol + memeriksa seluruh durasi dari V1 ke atas di playhead. Drag mengikuti kursor dan dapat menimpa klip.");
   node("h3","Preset pack");
   node("p","Ekspor hasil Browse saat ini ("+gridItems.length+" aset) ke folder baru bersama preview pendamping. Untuk impor, pilih folder pack.");
   const actions=row();
@@ -304,7 +304,7 @@ function diagnostics() {
   button(actions,"Periksa ulang",()=>openTool("diag"));
   button(actions,"Simpan log",()=>{
     const file=path.join(dataDir,"diagnostics-"+Date.now()+".json");
-    writeJsonSafe(file,{version:"14.7.1",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
+    writeJsonSafe(file,{version:"14.8.0",platform:process.platform,ae:!!findAerender(),missing:missing.map(p=>p.name),events});
     showInExplorer(dataDir); setStatus("Log lokal disimpan.");
   });
   button(actions,"Kosongkan",()=>{events.length=0;openTool("diag");});

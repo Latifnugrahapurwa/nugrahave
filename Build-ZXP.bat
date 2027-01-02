@@ -5,7 +5,7 @@ echo Pastikan ZXPSignCmd.exe tersedia di PATH atau di folder ini.
 set "SRC=%~dp0"
 set "STAGE=%TEMP%\nugrahave-build"
 set "CERT_FILE=%USERPROFILE%\nugrahave-cert.p12"
-set "OUT_ZXP=%~dp0Nugrahave-v14.7.1.zxp"
+set "OUT_ZXP=%~dp0Nugrahave-v14.8.0.zxp"
 set /p "CERT_PASS=Password sertifikat: "
 if "%CERT_PASS%"=="" goto :gagal
 
